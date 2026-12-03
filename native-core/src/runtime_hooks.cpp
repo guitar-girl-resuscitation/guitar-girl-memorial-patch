@@ -421,6 +421,22 @@ void NoReadyAdHook(void* manager, std::int32_t type, void* success, void*, const
   CompleteLocalAd(manager, type, success, nullptr);
 }
 
+// Memorial packs use the ordinary confirmation or skip it entirely. Neither
+// path opens ShopDetail. The stock quest handler checks the active condition
+// and caps progress at its target, including when both callbacks run.
+void NotifyMasterPack(void* purchase) {
+  if (AdField<int>(purchase, 2 * sizeof(void*)) == 50006)
+    NotifyShopDetail(purchase);
+}
+
+using OpenShop = void (*)(void*, void*, void*, const void*);
+OpenShop stock_open_shop = nullptr;
+
+void OpenShopWithQuest(void* manager, void* purchase, void* confirm, const void* method) {
+  stock_open_shop(manager, purchase, confirm, method);
+  NotifyMasterPack(purchase);
+}
+
 void RewardedShopReceipt(void* closure, void* response, const void* method) {
   constexpr unsigned p = sizeof(void*);
   auto* purchase = AdField<void*>(closure, 3*p);
@@ -428,8 +444,10 @@ void RewardedShopReceipt(void* closure, void* response, const void* method) {
   const int id = AdField<int>(item, 2*p);
   auto* data = AdField<void*>(response, 6*p);
   auto* rewards = AdField<void*>(data, p == 8 ? 0x20 : 0x18);
-  const bool earned = (id == 2 || id == 3 || id == 18) && AdField<int>(rewards, 3*p) > 0;
+  const bool has_rewards = AdField<int>(rewards, 3*p) > 0;
+  const bool earned = (id == 2 || id == 3 || id == 18) && has_rewards;
   stock_shop_receipt(closure, response, method); // includes the stock per-item events
+  if (has_rewards) NotifyMasterPack(purchase);
   if (!earned) return; // retries carry an empty Reward_data
   auto* manager = ad_global_manager(nullptr);
   if (!manager) return;
@@ -743,6 +761,8 @@ HookBinding Resolve(const std::string_view name) {
     return {reinterpret_cast<void*>(RewardedAdHook), nullptr};
   if (name == "ads.stockComplete")
     return {reinterpret_cast<void*>(PremiumAdComplete), reinterpret_cast<void**>(&stock_ad_complete)};
+  if (name == "ui.shop.open")
+    return {reinterpret_cast<void*>(OpenShopWithQuest), reinterpret_cast<void**>(&stock_open_shop)};
   if (name == "ads.shopReceipt")
     return {reinterpret_cast<void*>(RewardedShopReceipt), reinterpret_cast<void**>(&stock_shop_receipt)};
   if (name == "ads.questShow") return ResolveGameplayCompatibilityHook(name);

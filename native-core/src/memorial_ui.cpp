@@ -1058,6 +1058,17 @@ void PrivacyHook(void* manager, const void* method) {
 }
 }  // namespace
 
+void NotifyShopDetail(void* purchase) {
+  if (!purchase || !ApiReady()) return;
+  auto* sgt = FindClass("", "SGT");
+  auto* klass = FindClass("", "GgFollowerQuestManagerSGT");
+  if (!sgt || !klass) return;
+  auto* quest = Invoke(class_get_method(sgt, "get_FollowerQuestManager", 0), nullptr, nullptr);
+  if (!quest) return;
+  void* args[] = {purchase};
+  Invoke(class_get_method(klass, "OnOpenShopDetail", 1), quest, args);
+}
+
 bool QueueLegacySelection(std::uint32_t generation, int index) {
   return legacy_selection.Queue(generation, index);
 }

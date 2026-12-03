@@ -45,13 +45,17 @@ struct QuestClaimProjection {
   std::array<bool, 3> received{};
   std::int64_t usn = 0;
 
-  void Update(std::int64_t owner, const std::array<std::int16_t, 3>& flags) {
+  std::int64_t stage = 0;
+
+  void Update(std::int64_t owner, std::int64_t current, const std::array<std::int16_t, 3>& flags) {
     usn = owner;
+    stage = current;
     for (std::size_t i = 0; i < received.size(); ++i) received[i] = flags[i] == 1;
   }
 
-  int State(std::int64_t owner, int index, int stock_state) const {
-    return owner == usn && index >= 1 && index <= 3 && received[index - 1]
+  int State(std::int64_t owner, std::int64_t current, int index, int stock_state) const {
+    return owner == usn && current > 0 && current == stage &&
+        index >= 1 && index <= 3 && received[index - 1]
         ? 2 : stock_state;
   }
 };

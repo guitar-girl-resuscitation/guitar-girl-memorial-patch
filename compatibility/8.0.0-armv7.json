@@ -42,6 +42,7 @@
     {"name":"gameplay.music.unlockCh1","rva":"0x1302188","prologue":"30482DE96C509FE50040A0E105508FE0"},
     {"name":"gameplay.music.unlockCh2","rva":"0x1344E00","prologue":"30482DE96C509FE50040A0E105508FE0"},
     {"name":"ads.stockComplete","rva":"0xFD2BC0","prologue":"30482DE988509FE50140A0E105508FE0"},
+    {"name":"ui.shop.open","rva":"0xF57C74","prologue":"F04F2DE914D04DE2EC419FE500A0A0E1"},
     {"name":"ads.shopReceipt","rva":"0x15F9864","prologue":"F04F2DE904D04DE2028B2DED68D04DE2"},
     {"name":"ads.questShow","rva":"0x168D6AC","prologue":"F0482DE9B8619FE50040A0E10150A0E1"},
     {"name":"gameplay.ch3.preview","rva":"0x164AAC4","prologue":"F04F2DE904D04DE2048B2DED38D04DE2"},

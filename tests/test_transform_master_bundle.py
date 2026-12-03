@@ -32,6 +32,20 @@ def database(statements: list[str]) -> bytes:
 
 
 class MasterTransformTests(unittest.TestCase):
+    def test_master_pack_guide_tracks_live_shop_item_only(self):
+        raw = database([
+            "CREATE TABLE FollowerQuest(i_Id, s_ConditionType1, d_Condition1_1, d_Condition1_2)",
+            "INSERT INTO FollowerQuest VALUES(14,'CheckMasterPackage',1,6),(15,'Other',1,6)",
+        ])
+        changed, _ = MODULE.transform_database("FollowerQuest", raw, POLICY)
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.deserialize(changed)
+        self.assertEqual(db.execute("SELECT * FROM FollowerQuest ORDER BY i_Id").fetchall(),
+                         [(14, "CheckMasterPackage", 1, 50006), (15, "Other", 1, 6)])
+        with self.assertRaisesRegex(RuntimeError, "unexpected Master Pack"):
+            MODULE.transform_database("FollowerQuest", changed, POLICY)
+
     def test_pass_fill_displays_effective_points_without_changing_price_or_goals(self):
         raw = database([
             "CREATE TABLE SubscribePass(i_PaidPoint INTEGER,i_ADPoint INTEGER,i_PointPrice INTEGER,goal INTEGER)",

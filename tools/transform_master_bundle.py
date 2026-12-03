@@ -564,6 +564,21 @@ def transform_database(asset_name: str, raw: bytes, policy: dict[str, Any]) -> t
                     multiplier,
                     report,
                 )
+            if table == "FollowerQuest":
+                # The original Master Pack is inactive. Both the stock detail
+                # event and the already-purchased check compare this shop ID.
+                packs = [item["id"] for item in policy["memorialShop"]["items"]
+                         if item["productIdAndroid"] == "and_master_pack"]
+                if len(packs) != 1:
+                    raise RuntimeError("expected one memorial Master Pack")
+                changed = connection.execute(
+                    "UPDATE FollowerQuest SET d_Condition1_2=? WHERE i_Id=14 "
+                    "AND s_ConditionType1='CheckMasterPackage' AND d_Condition1_1=1 "
+                    "AND d_Condition1_2=6", (packs[0],)
+                ).rowcount
+                if changed != 1:
+                    raise RuntimeError("unexpected Master Pack guide condition")
+                report["FollowerQuest.masterPack"] = changed
             if table == "Shop":
                 append_memorial_shop_rows(connection, policy, report)
             if table == "RewardGroup":
@@ -667,7 +682,7 @@ def transform_bundle(
             }
     required = {
         "Achievement", "CharacterCost", "FollowerCost", "Costume", "Fan", "FollowerProfileLevel",
-        "Guitar", "MusicCost", "MusicLevel", "PropLevel", "Skill", "Unit"
+        "Guitar", "MusicCost", "MusicLevel", "PropLevel", "Skill", "Unit", "FollowerQuest", "Shop"
     }
     missing = required - transformed_assets.keys()
     if missing:

@@ -334,18 +334,28 @@ void DailyPassWindow(void* instance, int year, int group_count, const void* meth
 
 void RestoreQuestClaims(void* instance, void* response, const void* method) {
   std::array<std::int16_t, 3> flags{};
+  std::int64_t stage = 0;
   if (response != nullptr) {
+    // userFollowerQuest.I_CurrentID follows the 64-bit row ID on both ABIs.
+    std::memcpy(&stage, static_cast<char*>(response) + 2*sizeof(void*) + 8, sizeof(stage));
     std::memcpy(flags.data(), static_cast<char*>(response) + kQuestClaims,
                 flags.size() * sizeof(flags[0]));
   }
-  claims.Update(GetRequestContext().usn, flags);
+  claims.Update(GetRequestContext().usn, stage, flags);
   original_update_quest(instance, response, method);
+}
+
+int CurrentGuideStage(void* quest) {
+  void* user = nullptr;
+  if (quest) std::memcpy(&user, static_cast<char*>(quest) + 2*sizeof(void*) + 8, sizeof(user));
+  int stage = 0;
+  if (user) std::memcpy(&stage, static_cast<char*>(user) + 2*sizeof(void*) + 4, sizeof(stage));
+  return stage;
 }
 
 int QuestClaimState(void* instance, int index, const void* method) {
   const int state = original_get_quest_state(instance, index, method);
-  return instance != nullptr ? claims.State(GetRequestContext().usn, index, state)
-                             : state;
+  return claims.State(GetRequestContext().usn, CurrentGuideStage(instance), index, state);
 }
 
 using ShowGuide = void (*)(void*, void*, const void*);
@@ -355,14 +365,11 @@ PreviewStage notify_guide_ad = nullptr;
 
 void ShowGuideWithCommittedProgress(void* panel, void* quest, const void* method) {
   constexpr auto p = sizeof(void*);
-  void* user = nullptr;
   void* master = nullptr;
   if (quest) {
-    std::memcpy(&user, static_cast<char*>(quest) + 2*p + 8, p);
     std::memcpy(&master, static_cast<char*>(quest) + 3*p + 8, p);
   }
-  int stage = 0;
-  if (user) std::memcpy(&stage, static_cast<char*>(user) + 2*p + 4, sizeof(stage));
+  const int stage = CurrentGuideStage(quest);
   if (stage == 4 && master && QuestClaimState(quest, 2, nullptr) == 0) {
     const auto reply = AdminRequest("GET", "/memorial/v1/events/teacher-ad");
     if (reply.status == 200 && reply.body == "rewardedAdCompleted") {
