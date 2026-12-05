@@ -1,4 +1,5 @@
 #include "ggfm/hook_backend.hpp"
+#include "ggfm/startup_trace.hpp"
 
 #include <android/log.h>
 #include <cinttypes>
@@ -11,6 +12,7 @@ bool ValidateFingerprints(const std::uintptr_t il2cpp_base,
   if (il2cpp_base == 0) return false;
   for (const auto& target : targets) {
     const auto* address = reinterpret_cast<const void*>(il2cpp_base + target.rva);
+    StartupTrace("verify", target.name);
     if (std::memcmp(address, target.expected_prologue.data(),
                     target.expected_prologue.size()) != 0) {
       return false;
@@ -55,6 +57,7 @@ bool InstallHooks(HookBackend& backend, const std::uintptr_t il2cpp_base,
     const auto binding = resolve_replacement(target.name);
     std::uint8_t before[16]{};
     std::memcpy(before, address, sizeof(before));
+    StartupTrace("install", target.name);
     if (!backend.Install(address, binding.replacement, binding.original)) {
       __android_log_print(ANDROID_LOG_ERROR, "GGFM",
                           "runtime: Dobby failed for %.*s",

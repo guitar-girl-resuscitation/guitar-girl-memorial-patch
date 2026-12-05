@@ -363,6 +363,12 @@ public final class MemorialStartupActivity extends Activity {
             return;
         }
         RuntimeJournal.start(visibleLog.toString());
+        StringBuilder splits = new StringBuilder();
+        if (getApplicationInfo().splitSourceDirs != null)
+            for (String path : getApplicationInfo().splitSourceDirs)
+                splits.append(new java.io.File(path).getName()).append(' ');
+        RuntimeJournal.event("process bits=" + (android.os.Process.is64Bit() ? 64 : 32)
+                + " android=" + Build.VERSION.RELEASE + " quick=" + fastStart + " splits=" + splits);
         getSharedPreferences("ggfm_diagnostics", MODE_PRIVATE).edit().remove("fatal_java").apply();
         logEpochMillis = System.currentTimeMillis();
         startButton.setEnabled(false);
@@ -419,6 +425,15 @@ public final class MemorialStartupActivity extends Activity {
             String capability = newCapability();
             LoopbackProxy.configure();
             append("network: direct route configured for embedded server (127.0.0.1)");
+            try {
+                android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+                android.net.NetworkCapabilities net = cm.getNetworkCapabilities(cm.getActiveNetwork());
+                append("network: activeNetwork=" + (net != null) + " vpn="
+                        + (net != null && net.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN))
+                        + " systemProxy=" + (cm.getDefaultProxy() != null));
+            } catch (RuntimeException unavailable) {
+                append("network: environment unavailable (" + unavailable.getClass().getSimpleName() + ")");
+            }
 
             append("server: startup requested before Unity initialization");
             Log.i(TAG, "bootstrap: starting embedded server before Unity");
@@ -426,7 +441,8 @@ public final class MemorialStartupActivity extends Activity {
             append("storage: filesDir=" + app.getFilesDir() + " usableBytes=" + app.getFilesDir().getUsableSpace());
             int result = MemorialNative.startServer(
                     app.getFilesDir().getAbsolutePath(), app.getAssets(), nowSeconds,
-                    offsetMinutes, capability);
+                    offsetMinutes, capability, RuntimeJournal.startupPath());
+            RuntimeJournal.event("native.startServer returned " + result);
             drainServerLogs();
             if (result != 0) {
                 throw new IllegalStateException("native startup result " + result + ": " + startupCodeHint(result));
@@ -471,6 +487,7 @@ public final class MemorialStartupActivity extends Activity {
             } else {
                 append("[WARN] pass: season lookup failed; using original subscription windows");
             }
+            RuntimeJournal.event("pass lookup and admin initialization complete");
             MemorialLifecycle.register(app);
             runOnUiThread(() -> patchRuntimeAndLaunch(visibleSince));
         } catch (Throwable failure) {
@@ -536,7 +553,9 @@ public final class MemorialStartupActivity extends Activity {
         intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION
                 | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        RuntimeJournal.event("Unity activity launch requested");
         startActivity(intent);
+        RuntimeJournal.event("Unity activity launch dispatched");
         overridePendingTransition(0, 0);
         finish();
     }
@@ -547,6 +566,7 @@ public final class MemorialStartupActivity extends Activity {
     }
 
     private void appendError(String line) {
+        RuntimeJournal.event("startup failure " + startupStage + " " + line);
         Log.e(TAG, line);
         drainServerLogs();
         logPumpRunning = false;

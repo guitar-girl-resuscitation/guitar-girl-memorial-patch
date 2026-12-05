@@ -4,7 +4,9 @@ import android.content.res.AssetManager;
 
 final class MemorialNative {
     static {
+        RuntimeJournal.event("loader ggfm_bootstrap begin");
         System.loadLibrary("ggfm_bootstrap");
+        RuntimeJournal.event("loader ggfm_bootstrap ready");
     }
 
     static native int startServer(
@@ -12,7 +14,7 @@ final class MemorialNative {
             AssetManager assets,
             long unixSeconds,
             int utcOffsetMinutes,
-            String capability);
+            String capability, String startupPath);
     static void loadGameRuntime() {
         // Use the application's ClassLoader namespace. A native dlopen from the
         // bootstrap worker can create a different linker view from Unity's.
@@ -22,7 +24,9 @@ final class MemorialNative {
         // startServer installs the loopback-only boundary before this call.
         // Loading the original library does not create a Firebase App; it only
         // exposes the pinned Messaging entry points for deterministic Hooks.
+        RuntimeJournal.event("loader retired SDK begin");
         System.loadLibrary("FirebaseCppApp-13_4_0");
+        RuntimeJournal.event("loader retired SDK ready");
         return installRetiredNativeSdkHooks();
     }
     private static native int installRetiredNativeSdkHooks();

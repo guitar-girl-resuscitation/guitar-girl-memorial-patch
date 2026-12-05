@@ -1,5 +1,7 @@
 #include "ggfm/runtime_hooks.hpp"
 #include "ggfm/loopback_boundary.hpp"
+#include "ggfm/startup_trace.hpp"
+#include "ggfm/system_code_page.hpp"
 
 #include <android/log.h>
 #include <dlfcn.h>
@@ -36,6 +38,20 @@ std::atomic<bool> retired_native_sdks_installed{false};
 
 void Log(const int priority, const char* message) {
   __android_log_print(priority, "GGFM", "%s", message);
+}
+
+template<class Operation>
+bool SystemHook(const char* name, void* target, Operation operation) {
+  auto report = [=](const char* stage, int error) {
+    char line[144];
+    std::snprintf(line, sizeof(line), "native.hook %s %s errno=%d", name, stage, error);
+    Log(error ? ANDROID_LOG_ERROR : ANDROID_LOG_INFO, line);
+    ggfm::StartupTrace(line);
+  };
+  report("begin", 0);
+  const bool ok = ggfm::WithSystemCodePage(target, operation, report);
+  report(ok ? "complete" : "failed", 0);
+  return ok;
 }
 
 class Backend final : public ggfm::HookBackend {
@@ -82,6 +98,7 @@ void* FirebaseCrashlyticsGetInstanceHook(void*, std::int32_t* init_result) {
 
 bool InstallRetiredNativeSdkHooks() {
   if (retired_native_sdks_installed.load(std::memory_order_acquire)) return true;
+  ggfm::StartupTrace("retired SDK symbols");
   void* firebase = dlopen("libFirebaseCppApp-13_4_0.so", RTLD_NOW | RTLD_NOLOAD);
   if (firebase == nullptr) {
     Log(ANDROID_LOG_ERROR,
@@ -100,6 +117,7 @@ bool InstallRetiredNativeSdkHooks() {
       dlsym(firebase, kSetAllAppCallbacks));
   void* ignored_initialize_with_options = nullptr;
   void* ignored_crashlytics_get_instance = nullptr;
+  ggfm::StartupTrace("retired SDK callbacks and hooks");
   if (set_all_app_callbacks != nullptr) set_all_app_callbacks(false);
   const bool hooked =
       set_all_app_callbacks != nullptr && initialize_with_options != nullptr &&
@@ -116,6 +134,7 @@ bool InstallRetiredNativeSdkHooks() {
         "runtime: retired Firebase Messaging native Hook failed");
     return false;
   }
+  ggfm::StartupTrace("retired SDK ready");
   retired_native_sdks_installed.store(true, std::memory_order_release);
   Log(ANDROID_LOG_INFO,
       "runtime: retired native SDK compatibility Hooks installed");
@@ -172,6 +191,7 @@ bool InstallFromLoadedHandle(void* il2cpp_handle,
     runtime_installing.store(false, std::memory_order_release);
     return false;
   }
+  ggfm::StartupTrace("IL2CPP loaded, binding runtime");
   Backend backend;
   const bool hooked = ggfm::InstallRuntimeHooks(
       backend, base, il2cpp_handle, firebase_only_diagnostic);
@@ -180,6 +200,7 @@ bool InstallFromLoadedHandle(void* il2cpp_handle,
     Log(ANDROID_LOG_ERROR, "runtime: IL2CPP fingerprint or Hook installation failed");
     return false;
   }
+  ggfm::StartupTrace("IL2CPP hooks ready");
   installed.store(true, std::memory_order_release);
   runtime_installing.store(false, std::memory_order_release);
   Log(ANDROID_LOG_INFO, "runtime: IL2CPP loaded and all Hooks installed");
@@ -203,6 +224,8 @@ bool InstallIfLoaded(const bool firebase_only_diagnostic) {
 }
 
 void* DlopenHook(const char* filename, const int flags) {
+  if (filename && std::strstr(filename, "libil2cpp.so"))
+    ggfm::StartupTrace("Unity loading IL2CPP");
   void* handle = original_dlopen(filename, flags);
   if (handle != nullptr && filename != nullptr &&
       std::strstr(filename, "libil2cpp.so") != nullptr) {
@@ -210,13 +233,16 @@ void* DlopenHook(const char* filename, const int flags) {
         "runtime: observed Unity dlopen for IL2CPP; installing Hooks now");
     if (!InstallFromLoadedHandle(
             handle, firebase_only_profile.load(std::memory_order_acquire))) {
+      ggfm::StartupTrace("IL2CPP hook install failed");
       Log(ANDROID_LOG_FATAL,
           "runtime: failed to install Hooks on Unity dlopen mapping");
     }
     // bionic selects a linker namespace from dlopen's caller address. The
     // first observed call has already completed; restore dlopen immediately
     // so Unity's later EGL and graphics loads retain their real caller.
-    if (dlopen_target == nullptr || DobbyDestroy(dlopen_target) != 0) {
+    // Avoid calling Java from inside Unity's loader callback.
+    if (!SystemHook("dlopen.restore", dlopen_target,
+                    [] { return DobbyDestroy(dlopen_target) == 0; })) {
       Log(ANDROID_LOG_FATAL,
           "runtime: failed to restore dlopen after IL2CPP observation");
     } else {
@@ -232,10 +258,10 @@ bool InstallRuntimeLoadObserver(const bool firebase_only_diagnostic) {
   firebase_only_profile.store(firebase_only_diagnostic,
                               std::memory_order_release);
   dlopen_target = dlsym(RTLD_DEFAULT, "dlopen");
-  if (dlopen_target == nullptr ||
-      DobbyHook(dlopen_target, reinterpret_cast<void*>(DlopenHook),
-                reinterpret_cast<void**>(&original_dlopen)) != 0 ||
-      original_dlopen == nullptr) {
+  if (!SystemHook("dlopen", dlopen_target, [] {
+        return DobbyHook(dlopen_target, reinterpret_cast<void*>(DlopenHook),
+                         reinterpret_cast<void**>(&original_dlopen)) == 0 && original_dlopen;
+      })) {
     return false;
   }
   runtime_observer_installed.store(true, std::memory_order_release);
@@ -269,8 +295,15 @@ int LoopbackOnlyConnect(const int socket, const sockaddr* address,
     const int saved = errno;
     if (setsockopt(socket, SOL_SOCKET, SO_BINDTODEVICE, "lo", sizeof("lo")) != 0) {
       static std::atomic<bool> reported{false};
-      if (!reported.exchange(true))
-        __android_log_print(ANDROID_LOG_WARN, "GGFM", "diag network loopback-interface unavailable errno=%d", errno);
+      if (!reported.exchange(true)) {
+        char reason[100];
+        std::snprintf(reason, sizeof(reason), "loopback bind unavailable errno=%d; using normal local route", errno);
+        ggfm::StartupTrace(reason);
+        Log(ANDROID_LOG_WARN, reason);
+      }
+    } else {
+      static std::atomic<bool> reported{false};
+      if (!reported.exchange(true)) ggfm::StartupTrace("first embedded socket bound to lo");
     }
     errno = saved;
   }
@@ -280,9 +313,10 @@ int LoopbackOnlyConnect(const int socket, const sockaddr* address,
 bool InstallNetworkBoundary() {
   if (network_boundary_installed.load(std::memory_order_acquire)) return true;
   void* target = dlsym(RTLD_DEFAULT, "connect");
-  if (target == nullptr ||
-      DobbyHook(target, reinterpret_cast<void*>(LoopbackOnlyConnect),
-                reinterpret_cast<void**>(&original_connect)) != 0) {
+  if (!SystemHook("connect", target, [target] {
+        return DobbyHook(target, reinterpret_cast<void*>(LoopbackOnlyConnect),
+                         reinterpret_cast<void**>(&original_connect)) == 0 && original_connect;
+      })) {
     return false;
   }
   network_boundary_installed.store(true, std::memory_order_release);

@@ -306,6 +306,8 @@ void* SendWithMemorialHeaders(void* request, const void* method) {
   __android_log_print(ANDROID_LOG_INFO, "GGFM",
                       "runtime: request.send #%u setting session header", call);
   set_header(request, Managed("X-GGFM-Session"), Managed(context.capability), nullptr);
+  __android_log_print(ANDROID_LOG_INFO, "GGFM", "diag hook send seq=%llu",
+                      static_cast<unsigned long long>(sequence));
   __android_log_print(ANDROID_LOG_INFO, "GGFM",
                       "runtime: request.send #%u setting sequence header", call);
   set_header(request, Managed("X-GGFM-Request-Seq"),
@@ -732,7 +734,17 @@ void GoToEventIntroWithMemorialNotice(void* instance, const void* method) {
   }
 }
 
+using SetSceneStep = void (*)(std::int32_t, Il2CppString*, const void*);
+SetSceneStep original_scene_step = nullptr;
+
+void RecordSceneStep(std::int32_t step, Il2CppString* detail, const void* method) {
+  original_scene_step(step, detail, method);
+  __android_log_print(ANDROID_LOG_INFO, "GGFM", "diag unity scene-step=%d", step);
+}
+
 HookBinding Resolve(const std::string_view name) {
+  if (name == "ui.sceneStep")
+    return {reinterpret_cast<void*>(RecordSceneStep), reinterpret_cast<void**>(&original_scene_step)};
   if (name == "ui.label.processText")
     return {reinterpret_cast<void*>(ProcessLabelText), reinterpret_cast<void**>(&original_process_label)};
   if (name == "ui.label.wrapText")

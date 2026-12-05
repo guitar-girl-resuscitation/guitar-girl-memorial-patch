@@ -1,6 +1,7 @@
 #include "ggfm/admin_bridge.hpp"
 #include "ggfm/memorial_ui.hpp"
 #include "ggfm/runtime.hpp"
+#include "ggfm/startup_trace.hpp"
 
 #include <android/asset_manager_jni.h>
 #include <android/log.h>
@@ -63,7 +64,9 @@ Java_org_guitargirlresuscitation_memorial_MemorialNative_queueCurrencyAmount(
 extern "C" JNIEXPORT jint JNICALL
 Java_org_guitargirlresuscitation_memorial_MemorialNative_startServer(
     JNIEnv* env, jclass, jstring data_dir, jobject assets,
-    jlong unix_seconds, jint utc_offset_minutes, jstring capability) {
+    jlong unix_seconds, jint utc_offset_minutes, jstring capability, jstring startup_path) {
+  ggfm::OpenStartupTrace(Utf8(env, startup_path).c_str());
+  ggfm::StartupTrace("ABI and policy check");
   if (ggfm_server_abi_version() != 1) return -10;
   const auto* server_policy = ggfm_server_policy_sha256();
   if (server_policy == nullptr ||
@@ -73,21 +76,31 @@ Java_org_guitargirlresuscitation_memorial_MemorialNative_startServer(
                         GGFM_POLICY_SHA256, server_policy == nullptr ? "missing" : server_policy);
     return -13;
   }
+  ggfm::StartupTrace("admin bridge init");
   if (java_vm == nullptr || !ggfm::InitializeAdminBridge(java_vm, env)) return -12;
+#if defined(__aarch64__)
+  ggfm::StartupTrace("native.start abi=arm64-v8a");
+#elif defined(__arm__)
+  ggfm::StartupTrace("native.start abi=armeabi-v7a");
+#endif
   const auto directory = Utf8(env, data_dir);
   const auto session_capability = Utf8(env, capability);
   auto* manager = AAssetManager_fromJava(env, assets);
+  ggfm::StartupTrace("server start");
   const auto started = ggfm_server_start(directory.c_str(), manager, unix_seconds,
                                          utc_offset_minutes,
                                          session_capability.c_str());
   if (started != 0 && started != 1) return started;
+  ggfm::StartupTrace("server ready, login begin");
   const auto login = ggfm_server_begin_login(unix_seconds, utc_offset_minutes);
   if (login != 0) return login;
+  ggfm::StartupTrace("native.login returned");
   const auto usn = ggfm_server_active_usn();
   if (usn <= 0) return -14;
   ggfm::SetRequestContext(
       {ggfm_server_endpoint(), session_capability, usn, utc_offset_minutes});
   if (!ggfm::SetActiveUsnOnce(usn)) return -15;
+  ggfm::StartupTrace("native.context ready");
   if (!ggfm_loader_prepare(ggfm_server_endpoint())) return -11;
   return 0;
 }

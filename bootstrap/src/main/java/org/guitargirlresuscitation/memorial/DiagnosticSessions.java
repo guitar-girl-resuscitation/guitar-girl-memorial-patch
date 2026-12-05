@@ -47,6 +47,10 @@ final class DiagnosticSessions {
         }
     }
 
+    synchronized String startupPath() {
+        return active == null ? "" : new File(active, "startup").getAbsolutePath();
+    }
+
     synchronized void startupLine(String line) throws IOException {
         if (active == null) return;
         File part = new File(active, "startup");
@@ -78,7 +82,15 @@ final class DiagnosticSessions {
         return read(dir, "older") + read(dir, "recent");
     }
 
-    synchronized String current() throws IOException { return active == null ? "" : events(active); }
+    synchronized String current() throws IOException {
+        if (active == null) return "";
+        // The visible terminal already includes Java lines. Native checkpoints
+        // go straight to disk so they survive a crash on the loader thread.
+        StringBuilder nativeLines = new StringBuilder();
+        for (String line : read(active, "startup").split("\n"))
+            if (line.contains(" [native] ")) nativeLines.append(line).append('\n');
+        return nativeLines.append(events(active)).toString();
+    }
 
     synchronized String history(String legacy) throws IOException {
         StringBuilder report = new StringBuilder();

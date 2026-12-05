@@ -29,6 +29,10 @@ final class RuntimeJournal {
         reader.start();
     }
 
+    static synchronized String startupPath() {
+        return sessions == null ? "" : sessions.startupPath();
+    }
+
     static synchronized String current() {
         if (sessions == null) return "";
         try { return sessions.current(); }

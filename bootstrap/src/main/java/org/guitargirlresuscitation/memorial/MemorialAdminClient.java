@@ -58,6 +58,8 @@ final class MemorialAdminClient {
             return "599\nmemorial transport is not initialized";
         }
         HttpURLConnection connection = null;
+        String operation = "admin " + method + " " + path + " seq=" + requestSeq;
+        RuntimeJournal.event(operation + " begin");
         try {
             connection = (HttpURLConnection) new URL(endpoint + path).openConnection(java.net.Proxy.NO_PROXY);
             connection.setInstanceFollowRedirects(false);
@@ -90,8 +92,10 @@ final class MemorialAdminClient {
                     response = scanner.useDelimiter("\\A").hasNext() ? scanner.next() : "";
                 }
             }
+            RuntimeJournal.event(operation + " status=" + status);
             return status + "\n" + response;
         } catch (Exception error) {
+            RuntimeJournal.event(operation + " error=" + error.getClass().getSimpleName());
             return "599\n" + error.getClass().getSimpleName() + ": " + error.getMessage();
         } finally {
             if (connection != null) connection.disconnect();

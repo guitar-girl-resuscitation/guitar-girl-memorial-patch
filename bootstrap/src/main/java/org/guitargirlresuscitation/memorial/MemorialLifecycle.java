@@ -33,15 +33,21 @@ final class MemorialLifecycle implements Application.ActivityLifecycleCallbacks 
         }
     }
 
-    @Override public void onActivityCreated(Activity activity, Bundle state) {}
+    @Override public void onActivityCreated(Activity activity, Bundle state) {
+        RuntimeJournal.event("activity created " + activity.getClass().getSimpleName());
+    }
     @Override public void onActivityResumed(Activity activity) {
+        RuntimeJournal.event("activity resumed " + activity.getClass().getSimpleName());
         if (activity.getClass().getName().equals("com.google.firebase.MessagingUnityPlayerActivity")) {
             gameActivity = new WeakReference<>(activity);
         }
     }
-    @Override public void onActivityPaused(Activity activity) {}
+    @Override public void onActivityPaused(Activity activity) {
+        RuntimeJournal.event("activity paused " + activity.getClass().getSimpleName());
+    }
     @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
     @Override public void onActivityDestroyed(Activity activity) {
+        RuntimeJournal.event("activity destroyed " + activity.getClass().getSimpleName());
         if (gameActivity.get() == activity) {
             MemorialPanel.dismiss();
             gameActivity.clear();
