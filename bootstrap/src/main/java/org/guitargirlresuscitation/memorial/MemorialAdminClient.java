@@ -44,6 +44,9 @@ final class MemorialAdminClient {
             return "";
         }
     }
+    static void lilyMessage(int id, long delayMillis, String json) {
+        LilyNotifications.fromGame(id, delayMillis, json);
+    }
     private static String endpoint;
     private static String capability;
 

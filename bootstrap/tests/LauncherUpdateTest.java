@@ -20,8 +20,26 @@ public final class LauncherUpdateTest {
         check(!UpdateRules.compatibleAbis(new String[]{"x86"}, new String[]{"arm64-v8a", "armeabi-v7a"}));
         for (String locale : new String[]{"en","zh-CN","zh-TW","ja","ko","vi","es","it","id","th","pt","hi","fr"}) {
             Locale.setDefault(Locale.forLanguageTag(locale));
-            for (int key = 0; key <= LauncherText.SUPPORT; key++) check(!LauncherText.get(key).trim().isEmpty());
+            for (int key = 0; key <= LauncherText.IMPORT_WARNING; key++) check(!LauncherText.get(key).trim().isEmpty());
+            for (int key=0; key<=LauncherGuide.NAME; key++) check(!LauncherGuide.text(key).trim().isEmpty());
             for (int key = 0; key < 7; key++) check(!DiagnosticText.get(key).trim().isEmpty());
+        }
+        check(LilySchedule.language(Locale.forLanguageTag("zh-Hant")).equals("ZH_CHT"));
+        check(LilySchedule.language(Locale.forLanguageTag("zh-CN")).equals("ZH_CHS"));
+        check(LilySchedule.language(Locale.forLanguageTag("fr")).equals("EN"));
+        check(LilySchedule.allowed(3030) && LilySchedule.allowed(5000) && !LilySchedule.allowed(3005));
+        for (String zone : new String[]{"America/Chicago","Asia/Tokyo","Australia/Brisbane"}) {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone));
+            java.util.Calendar c = java.util.Calendar.getInstance();
+            for (int hour=0;hour<24;hour++) {
+                c.set(2026,java.util.Calendar.MARCH,7,hour,0,0);
+                check(LilySchedule.quiet(c.getTimeInMillis()) == (hour<8 || hour>=21));
+                long next = LilySchedule.tomorrow(c.getTimeInMillis());
+                check(next>c.getTimeInMillis() && !LilySchedule.quiet(next));
+                java.util.Calendar target=java.util.Calendar.getInstance();
+                target.setTimeInMillis(next);
+                check(target.get(java.util.Calendar.DAY_OF_MONTH)==8);
+            }
         }
         System.out.println("Launcher localization and update identity rules passed");
     }

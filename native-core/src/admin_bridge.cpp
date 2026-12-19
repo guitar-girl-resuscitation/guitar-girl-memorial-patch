@@ -10,6 +10,7 @@ namespace {
 JavaVM* java_vm = nullptr;
 jclass client_class = nullptr;
 jmethodID request_method = nullptr;
+jmethodID lily_method = nullptr;
 jmethodID journal_method = nullptr;
 jmethodID page_method = nullptr;
 jmethodID message_method = nullptr;
@@ -45,6 +46,8 @@ bool InitializeAdminBridge(JavaVM* vm, JNIEnv* env) {
       "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;J)Ljava/lang/String;");
   journal_method = env->GetStaticMethodID(client_class, "recordGameplayEvent", "(Ljava/lang/String;)V");
   if (!journal_method) env->ExceptionClear();
+  lily_method = env->GetStaticMethodID(client_class, "lilyMessage", "(IJLjava/lang/String;)V");
+  if (!lily_method) env->ExceptionClear();
   page_method = env->GetStaticMethodID(client_class, "showPage",
       "(Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
   message_method = env->GetStaticMethodID(client_class, "showMessage",
@@ -83,6 +86,16 @@ void WithPanelEnvironment(Operation operation) {
     env->PopLocalFrame(nullptr);
   }
   if (attached) java_vm->DetachCurrentThread();
+}
+
+void ScheduleLilyMessage(std::int32_t id, std::int64_t delay_ms, std::u16string_view json) {
+  WithPanelEnvironment([&](JNIEnv* env) {
+    if (!lily_method) return;
+    const auto message = json.empty() ? nullptr : env->NewString(
+        reinterpret_cast<const jchar*>(json.data()), static_cast<jsize>(json.size()));
+    if (!env->ExceptionCheck())
+      env->CallStaticVoidMethod(client_class, lily_method, id, static_cast<jlong>(delay_ms), message);
+  });
 }
 
 void RecordGameplayEvent(const char* message) {

@@ -19,8 +19,10 @@ class ManifestTransformTests(unittest.TestCase):
     def test_launcher_is_rebased_while_retired_initializers_are_disabled(self):
         source_xml = f'''<manifest xmlns:android="{MODULE.ANDROID}" package="com.neowiz.game.guitargirl">
           <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+          <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
           <uses-permission android:name="android.permission.INTERNET"/>
           <application android:label="old">
+            <receiver android:name="com.pmangplus.PPReceiver" android:enabled="true"/>
             <activity android:name="com.google.firebase.MessagingUnityPlayerActivity" android:exported="true">
               <intent-filter><category android:name="android.intent.category.LAUNCHER"/><action android:name="android.intent.action.MAIN"/></intent-filter>
             </activity>
@@ -43,7 +45,13 @@ class ManifestTransformTests(unittest.TestCase):
             permissions = {
                 node.get(A + "name") for node in root.findall("uses-permission")
             }
-            self.assertNotIn("android.permission.POST_NOTIFICATIONS", permissions)
+            self.assertNotIn("android.permission.SCHEDULE_EXACT_ALARM", permissions)
+            legacy = next(node for node in root.iter("receiver") if node.get(A+"name")=="com.pmangplus.PPReceiver")
+            self.assertEqual(legacy.get(A+"enabled"), "false")
+            self.assertIn("android.permission.POST_NOTIFICATIONS", permissions)
+            self.assertIn("android.permission.RECEIVE_BOOT_COMPLETED", permissions)
+            receiver = next(node for node in root.iter("receiver") if node.get(A+"name","").endswith(".LilyNotifications"))
+            self.assertEqual(receiver.get(A+"exported"), "false")
             self.assertIn("android.permission.INTERNET", permissions)
             application = root.find("application")
             self.assertEqual("true", application.get(A + "usesCleartextTraffic"))

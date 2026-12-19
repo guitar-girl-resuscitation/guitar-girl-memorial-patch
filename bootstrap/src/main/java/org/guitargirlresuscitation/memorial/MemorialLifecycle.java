@@ -40,6 +40,7 @@ final class MemorialLifecycle implements Application.ActivityLifecycleCallbacks 
         RuntimeJournal.event("activity resumed " + activity.getClass().getSimpleName());
         if (activity.getClass().getName().equals("com.google.firebase.MessagingUnityPlayerActivity")) {
             gameActivity = new WeakReference<>(activity);
+            LilyNotifications.foreground(true);
         }
     }
     @Override public void onActivityPaused(Activity activity) {

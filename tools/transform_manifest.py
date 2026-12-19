@@ -22,14 +22,16 @@ RETIRED_COMPONENT_PREFIXES = (
     "com.facebook.",
     "com.appsflyer.",
     "com.pmangplus.ui.activity.firebase.",
+    # Old split builds could leave PMang alarms queued across an in-place update.
+    # Only LilyNotifications can deliver local messages in the memorial build.
+    "com.pmangplus.PPReceiver",
+    "com.pmangplus.push.",
+    "com.pmangplus.ui.activity.pushactivity.",
 )
 
 RETIRED_PERMISSIONS = {
     "com.android.vending.BILLING",
-    # The memorial build has no remote push channel. Leaving this permission
-    # makes Android 13+ interrupt the first local launch with a notification
-    # prompt even though all Firebase messaging components are disabled.
-    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.SCHEDULE_EXACT_ALARM",
     "com.google.android.gms.permission.AD_ID",
     "android.permission.ACCESS_ADSERVICES_AD_ID",
     "android.permission.ACCESS_ADSERVICES_ATTRIBUTION",
@@ -127,6 +129,16 @@ def transform(
         output.parent.mkdir(parents=True, exist_ok=True)
         tree.write(output, encoding="utf-8", xml_declaration=True)
         return
+    for permission in ("android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED"):
+        if not any(node.get(A + "name") == permission for node in root.findall("uses-permission")):
+            root.insert(0, ET.Element("uses-permission", {A + "name": permission}))
+    receiver = ET.SubElement(application, "receiver", {
+        A + "name": "org.guitargirlresuscitation.memorial.LilyNotifications",
+        A + "exported": "false",
+    })
+    events = ET.SubElement(receiver, "intent-filter")
+    for event in ("BOOT_COMPLETED", "MY_PACKAGE_REPLACED", "TIMEZONE_CHANGED", "TIME_SET"):
+        ET.SubElement(events, "action", {A + "name": "android.intent.action." + event})
     application.set(A + "label", label)
     # The embedded Thrift server is plain HTTP on a randomized 127.0.0.1
     # endpoint. Android 9+ blocks even loopback cleartext unless the app opts

@@ -34,6 +34,9 @@
     "label": "Guitar Girl Fan Memorial Build"
   },
   "il2cppHooks": [
+    {"name":"lily.RegisterLocalPush","rva":"0xF6EF40","prologue":"F04F2DE904D04DE2028B2DED30D04DE2"},
+    {"name":"lily.CancelLocalPush","rva":"0xF6E8F4","prologue":"F0482DE908D04DE2E0519FE50040A0E1"},
+    {"name":"lily.CancelAll","rva":"0xF6E640","prologue":"F04F2DE924D04DE25C429FE50080A0E1"},
     {"name":"gameplay.music.applyLevel","rva":"0x12A5A30","prologue":"F04B2DE918D04DE2BC629FE50050A0E1"},
     {"name":"gameplay.skill.activated","rva":"0xF4E648","prologue":"30482DE95C509FE50140A0E105508FE0"},
     {"name":"gameplay.music.labelCh1","rva":"0x13003C8","prologue":"70402DE908D04DE230529FE50040A0E1"},

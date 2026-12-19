@@ -183,6 +183,7 @@ struct SaveSlot {
   std::string name;
   bool active = false;
   bool pending = false;
+  std::int64_t level = 1;
 };
 
 struct MenuState {
@@ -724,7 +725,8 @@ void ShowSaveList(const bool deleting = false) {
     const auto name = JsonString(object, "displayName");
     if (!usn || !name) continue;
     menu.saves.push_back({*usn, *name, object.find("\"active\":true") != std::string_view::npos,
-                          object.find("\"pending\":true") != std::string_view::npos});
+                          object.find("\"pending\":true") != std::string_view::npos,
+                          JsonInteger(object, "lilyLevel").value_or(1)});
   }
   if (menu.saves.empty()) {
     Popup(text.saves, text.error);
@@ -736,7 +738,7 @@ void ShowSaveList(const bool deleting = false) {
                                          : (slot.pending ? " [" + std::string(text.pending) + "]" : "");
   menu.page = deleting ? Page::SaveDeleteList : Page::SaveList;
   Render({std::string(text.back), std::string(text.previous),
-          slot.name + marker + (deleting ? " · " + std::string(text.remove) : ""),
+          slot.name + " · Lv." + std::to_string(slot.level) + marker + (deleting ? " · " + std::string(text.remove) : ""),
           std::string(text.next)},
          {Action::BackSaves, Action::Previous,
           deleting ? Action::DeleteCurrent : Action::Select, Action::Next});

@@ -742,7 +742,22 @@ void RecordSceneStep(std::int32_t step, Il2CppString* detail, const void* method
   __android_log_print(ANDROID_LOG_INFO, "GGFM", "diag unity scene-step=%d", step);
 }
 
+// Preserve the game's per-event eligibility, local clock and localized message selection.
+// DateTime is a single 64-bit value on both supported ABIs. Top two bits are Kind.
+void RegisterLily(void*, std::int32_t id, std::uint64_t now, std::uint64_t when,
+                  Il2CppString* json, bool, const void*) {
+  constexpr std::uint64_t ticks = 0x3fffffffffffffffULL;
+  if (!json || json->length <= 0 || json->length > 16384 || (when & ticks) <= (now & ticks)) return;
+  ScheduleLilyMessage(id, static_cast<std::int64_t>(((when & ticks) - (now & ticks)) / 10000),
+                      {json->chars, static_cast<std::size_t>(json->length)});
+}
+void CancelLily(void*, std::int32_t id, const void*) { ScheduleLilyMessage(id, 0, {}); }
+void CancelAllLily(void*, const void*) { ScheduleLilyMessage(0, 0, {}); }
+
 HookBinding Resolve(const std::string_view name) {
+  if (name == "lily.RegisterLocalPush") return {reinterpret_cast<void*>(RegisterLily), nullptr};
+  if (name == "lily.CancelLocalPush") return {reinterpret_cast<void*>(CancelLily), nullptr};
+  if (name == "lily.CancelAll") return {reinterpret_cast<void*>(CancelAllLily), nullptr};
   if (name == "ui.sceneStep")
     return {reinterpret_cast<void*>(RecordSceneStep), reinterpret_cast<void**>(&original_scene_step)};
   if (name == "ui.label.processText")

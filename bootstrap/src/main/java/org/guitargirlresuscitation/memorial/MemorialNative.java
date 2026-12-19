@@ -36,6 +36,7 @@ final class MemorialNative {
     static native void setPassAnchor(long day, int season);
     static native String drainServerLogs();
     static native String startupBanner(int columns);
+    static native byte[] slots(String directory, int action, long id, byte[] alias);
     static native int transferSave(String dataDir, String stagingPath, boolean importing);
     static native int prepareShutdown();
     static native int stop();

@@ -61,6 +61,7 @@ final class UpdateController {
                 if (source.getInt("schema") != 1 || !activity.getPackageName().equals(source.getString("applicationId"))
                         || !signer.equalsIgnoreCase(source.getString("signerSha256"))
                         || source.getLong("versionCode") != installedCode) return;
+                if (source.isNull("origin")) return;
                 String candidate = source.optString("origin", "");
                 URL url = new URL(candidate);
                 if (!"https".equals(url.getProtocol()) || url.getHost().isEmpty() || url.getUserInfo() != null
@@ -86,7 +87,7 @@ final class UpdateController {
         promptVisible = true;
         android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(activity)
                 .setTitle(LauncherText.get(LauncherText.AVAILABLE))
-                .setMessage(message + "\n\n" + LauncherText.get(LauncherText.UPDATE_NOTE))
+                .setMessage(message + "\n\n" + LauncherGuide.text(LauncherGuide.UPDATE))
                 .setPositiveButton(LauncherText.get(LauncherText.WEBSITE), (d, w) -> openWebsite())
                 .setNegativeButton(DiagnosticText.get(6), null).create();
         dialog.setOnDismissListener(d -> promptVisible = false);

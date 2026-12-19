@@ -23,6 +23,13 @@ final class SaveTransferController {
     private final SharedPreferences preferences;
     private boolean busy, frozen;
     private int pending;
+    Runnable onChanged;
+    java.util.function.Consumer<Boolean> onLock;
+    boolean lockSlots() {
+        if (busy || frozen) return false;
+        busy=true; updateButtons(); return true;
+    }
+    void unlockSlots() { busy=false; updateButtons(); }
 
     SaveTransferController(Activity activity, Button start, Button export, Button importSave) {
         this.activity=activity; this.start=start; this.export=export; this.importSave=importSave;
@@ -37,6 +44,7 @@ final class SaveTransferController {
         frozen=true; updateButtons(); return true;
     }
     private void updateButtons() {
+        if (onLock!=null) onLock.accept(busy || frozen);
         export.setEnabled(!busy && !frozen); importSave.setEnabled(!busy && !frozen);
         if (!frozen) start.setEnabled(!busy);
     }
@@ -111,6 +119,7 @@ final class SaveTransferController {
                     SharedPreferences.Editor editor=prefs.edit();
                     for (String key:prefs.getAll().keySet()) if (key.startsWith("ggfm/usn/")) editor.remove(key);
                     if (!editor.commit()) throw new IOException("database imported; player cache reset failed");
+                    LilyNotifications.clear(activity);
                     location=selected.toString();
                 } else {
                     Uri root=DocumentsContract.buildDocumentUriUsingTree(selected, DocumentsContract.getTreeDocumentId(selected));
@@ -127,6 +136,7 @@ final class SaveTransferController {
                 final String shown=location;
                 activity.runOnUiThread(() -> {
                     busy=false; updateButtons();
+                    if (importing && onChanged!=null) onChanged.run();
                     new AlertDialog.Builder(activity).setTitle(text.done).setMessage(shown)
                         .setPositiveButton(android.R.string.ok,null).show();
                 });

@@ -46,12 +46,20 @@ public final class MemorialStartupActivity extends Activity {
     private static volatile boolean UNITY_RELEASED;
     private static final int MAX_VISIBLE_LOG_CHARS = 24_000;
 
+    private LauncherStyle ui;
+    private TextView guidance;
+    private TextView buildNumber;
+    private Button failureHelp;
     private TextView logView;
     private TerminalBannerView bannerView;
     private HorizontalScrollView bannerScroll;
     private ScrollView logScroll;
     private Button startButton;
     private Switch fastStartSwitch;
+    private Switch reminders;
+    private LauncherSlots slots;
+    private boolean syncingReminders;
+    private static final int ALLOW_REMINDERS = 9741;
     private boolean fastStart;
     private SaveTransferController saveTransfer;
     private UpdateController updates;
@@ -97,6 +105,7 @@ public final class MemorialStartupActivity extends Activity {
                 + " abis=" + java.util.Arrays.toString(Build.SUPPORTED_ABIS));
         try {
             android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            buildNumber.setText("#" + info.getLongVersionCode());
             append("package: " + getPackageName() + " version=" + info.versionName + " code=" + info.getLongVersionCode());
         } catch (Exception failure) { appendTerminal("[WARN] package.info: " + startupFailureDetails(failure)); }
         if (Build.VERSION.SDK_INT >= 30) {
@@ -112,9 +121,70 @@ public final class MemorialStartupActivity extends Activity {
             } catch (Exception failure) { appendTerminal("[WARN] previous-process: " + startupFailureDetails(failure)); }
         }
         startButton.setOnClickListener(view -> startBootstrap());
-        if (getSharedPreferences("ggfm_startup_options", MODE_PRIVATE).getBoolean("check_updates", true))
-            updates.check(true);
+        if (state == null && !getSharedPreferences("ggfm_startup_options", MODE_PRIVATE).getBoolean("hide_community", false))
+            community(true);
+        else automaticCheck();
         // Request document access only after an explicit Import/Export action.
+    }
+
+    private void automaticCheck() {
+        if (!isFinishing() && !isDestroyed() &&
+                getSharedPreferences("ggfm_startup_options", MODE_PRIVATE).getBoolean("check_updates",true))
+            updates.check(true);
+    }
+
+    private void community(boolean initial) {
+        android.widget.CheckBox hide = new android.widget.CheckBox(this);
+        hide.setText(LauncherGuide.text(LauncherGuide.HIDE));
+        android.content.SharedPreferences prefs=getSharedPreferences("ggfm_startup_options", MODE_PRIVATE);
+        hide.setChecked(prefs.getBoolean("hide_community",false));
+        hide.setOnCheckedChangeListener((button,checked) -> prefs.edit().putBoolean("hide_community",checked).apply());
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle(LauncherGuide.text(LauncherGuide.COMMUNITY))
+                .setMessage(LauncherGuide.text(LauncherGuide.INVITE))
+                .setView(hide)
+                .setPositiveButton("Discord",(d,w) -> UpdateController.openLink(this,"https://ggm-patcher.xuetao.host/discord"))
+                .setNeutralButton("GitHub",(d,w) -> UpdateController.openLink(this,
+                        "https://github.com/guitar-girl-resuscitation/.github/issues/new"))
+                .setNegativeButton(DiagnosticText.get(6),null).create();
+        if (initial) dialog.setOnDismissListener(d -> automaticCheck());
+        dialog.show();
+    }
+
+    private void notificationSettings() {
+        new android.app.AlertDialog.Builder(this)
+                .setMessage(LauncherGuide.text(LauncherGuide.PERMISSION))
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(android.R.string.ok,(d,w) -> {
+                    Intent settings=new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:"+getPackageName()));
+                    if (Build.VERSION.SDK_INT >= 26)
+                        settings=new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName());
+                    if (settings.resolveActivity(getPackageManager())!=null) startActivity(settings);
+                }).show();
+    }
+
+    private void syncReminders() {
+        if (reminders == null) return;
+        syncingReminders=true;
+        reminders.setChecked(LilyNotifications.enabled(this) && LilyNotifications.permitted(this));
+        syncingReminders=false;
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        syncReminders();
+    }
+
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results) {
+        super.onRequestPermissionsResult(code,permissions,results);
+        if (code!=ALLOW_REMINDERS) return;
+        boolean granted=results.length>0 && results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED;
+        LilyNotifications.enable(this,granted);
+        syncReminders();
+        if (!granted && !shouldShowRequestPermissionRationale("android.permission.POST_NOTIFICATIONS"))
+            notificationSettings();
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -151,23 +221,16 @@ public final class MemorialStartupActivity extends Activity {
     }
 
     private View buildView() {
-        int pad = Math.round(28 * getResources().getDisplayMetrics().density);
-        int smallPad = Math.round(12 * getResources().getDisplayMetrics().density);
+        ui = new LauncherStyle(this);
+        android.content.res.Configuration cfg = getResources().getConfiguration();
+        boolean compact = cfg.screenHeightDp < 620 || cfg.screenWidthDp < 350 || cfg.fontScale > 1.25f;
+        int pad = ui.dp(compact ? 12 : 18);
+        int smallPad = ui.dp(compact ? 6 : 10);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER_HORIZONTAL);
         root.setPadding(pad, smallPad, pad, smallPad);
-        root.setBackgroundColor(Color.rgb(20, 17, 24));
-
-        TextView title = new TextView(this);
-        title.setText(words.title);
-        title.setTextColor(Color.rgb(255, 111, 160));
-        title.setTextSize(23);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        title.setGravity(Gravity.CENTER);
-        title.setMaxLines(2);
-        root.addView(title, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.setBackgroundColor(LauncherStyle.BG);
+        if (cfg.screenHeightDp >= 480) root.addView(ui.masthead(compact));
 
         LinearLayout pageHost = new LinearLayout(this);
         pageHost.setOrientation(LinearLayout.VERTICAL);
@@ -177,12 +240,23 @@ public final class MemorialStartupActivity extends Activity {
         launcherPages[0] = home;
         pageHost.addView(home, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8));
+        bar.setBackgroundColor(LauncherStyle.PANEL);
+        TextView logTitle = ui.label(">_  " + LauncherText.get(LauncherText.LOG), 13, LauncherStyle.MINT);
+        logTitle.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        bar.addView(logTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        buildNumber = ui.label("", 12, LauncherStyle.MUTED);
+        buildNumber.setTypeface(Typeface.MONOSPACE);
+        bar.addView(buildNumber);
+        home.addView(bar);
         logScroll = new ScrollView(this);
         logScroll.setFillViewport(true);
         logScroll.setBackgroundColor(Color.rgb(10, 9, 13));
         logView = new TextView(this);
         logView.setTextColor(Color.rgb(218, 238, 220));
-        logView.setTextSize(10);
+        logView.setTextSize(compact ? 10 : 11);
         logView.setTextIsSelectable(true);
         logView.setTypeface(terminalTypeface());
         logView.setLetterSpacing(0.0f);
@@ -205,43 +279,91 @@ public final class MemorialStartupActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams logParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
-        logParams.topMargin = smallPad;
+        logParams.bottomMargin = smallPad;
         home.addView(logScroll, logParams);
 
         // Save tools are a separate page; controller and storage semantics stay unchanged.
         LinearLayout extensionArea = new LinearLayout(this);
         extensionArea.setOrientation(LinearLayout.VERTICAL);
-        extensionArea.setBackgroundColor(Color.rgb(24, 20, 29));
-        LinearLayout transferRow = new LinearLayout(this);
-        transferRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button exportButton = new Button(this);
-        Button importButton = new Button(this);
-        exportButton.setAllCaps(false); importButton.setAllCaps(false);
-        exportButton.setTextSize(13); importButton.setTextSize(13);
-        transferRow.addView(exportButton, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        transferRow.addView(importButton, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        extensionArea.addView(transferRow);
-        TextView savePath = new TextView(this);
-        savePath.setText("Documents/" + getPackageName() + "/saves");
-        savePath.setTextColor(Color.rgb(180, 173, 190));
-        savePath.setTextSize(11);
-        savePath.setPadding(smallPad, smallPad, smallPad, smallPad);
+        extensionArea.addView(ui.heading(LauncherText.get(LauncherText.MANAGE)));
+        Button exportButton = ui.action("", null);
+        Button importButton = ui.action("", null);
+        LinearLayout slotRows = new LinearLayout(this);
+        slotRows.setOrientation(LinearLayout.VERTICAL);
+        extensionArea.addView(slotRows);
+        LinearLayout exportRow = new LinearLayout(this);
+        exportRow.setGravity(Gravity.CENTER_VERTICAL);
+        exportRow.addView(exportButton, new LinearLayout.LayoutParams(0,-2,1));
+        Button help = ui.action("?", v -> new android.app.AlertDialog.Builder(this)
+                .setTitle(LauncherGuide.text(LauncherGuide.EXPORT))
+                .setMessage(LauncherGuide.text(LauncherGuide.MOVE))
+                .setPositiveButton(android.R.string.ok,null).show());
+        help.setContentDescription(LauncherGuide.text(LauncherGuide.MOVE));
+        help.setGravity(Gravity.CENTER);
+        exportRow.addView(help,ui.dp(52),-2);
+        extensionArea.addView(exportRow);
+        TextView savePath = launcherLabel("Documents/" + getPackageName() + "/saves", smallPad);
+        savePath.setTextIsSelectable(true);
+        savePath.setTextSize(12);
         extensionArea.addView(savePath);
-        extensionArea.addView(launcherButton(DiagnosticText.get(0), view -> exportDiagnostics(false)));
-        extensionArea.addView(launcherButton(DiagnosticText.get(1), view -> exportDiagnostics(true)));
-        extensionArea.addView(launcherButton(DiagnosticText.get(4), view -> copyDiagnostics()));
+        extensionArea.addView(importButton);
+        TextView caution = launcherLabel(LauncherText.get(LauncherText.IMPORT_WARNING), smallPad);
+        caution.setTextColor(0xffffca93);
+        extensionArea.addView(caution);
+        extensionArea.addView(ui.heading(LauncherText.get(LauncherText.DIAGNOSTICS)));
+        extensionArea.addView(ui.action(DiagnosticText.get(0), view -> exportDiagnostics(false)));
+        extensionArea.addView(ui.action(DiagnosticText.get(1), view -> exportDiagnostics(true)));
+        extensionArea.addView(ui.action(DiagnosticText.get(4), view -> copyDiagnostics()));
+
+        guidance = ui.label(LauncherText.get(LauncherText.INTRO), 14, LauncherStyle.MUTED);
+        guidance.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        if (cfg.fontScale > 1.4f && cfg.screenHeightDp < 660) guidance.setVisibility(View.GONE);
+        home.addView(guidance);
         fastStart = getSharedPreferences("ggfm_startup_options", MODE_PRIVATE).getBoolean("fast_start", false);
         fastStartSwitch = new Switch(this);
         fastStartSwitch.setText(TerminalText.fastStartLabel(Locale.getDefault()));
         fastStartSwitch.setTextColor(Color.rgb(218, 238, 220));
         fastStartSwitch.setTextSize(13);
-        fastStartSwitch.setPadding(smallPad, smallPad, smallPad, smallPad);
+        fastStartSwitch.setMinHeight(ui.dp(48));
+        fastStartSwitch.setSwitchPadding(smallPad);
+        fastStartSwitch.setThumbTintList(new android.content.res.ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{LauncherStyle.PINK, LauncherStyle.MUTED}));
+        fastStartSwitch.setTrackTintList(android.content.res.ColorStateList.valueOf(0xff5d5068));
         fastStartSwitch.setChecked(fastStart);
         fastStartSwitch.setOnCheckedChangeListener((button, checked) -> {
             fastStart = checked;
             getSharedPreferences("ggfm_startup_options", MODE_PRIVATE).edit().putBoolean("fast_start", checked).apply();
         });
-        home.addView(fastStartSwitch);
+        reminders = new Switch(this);
+        reminders.setText(LauncherGuide.text(LauncherGuide.NOTIFY));
+        reminders.setTextColor(LauncherStyle.INK);
+        reminders.setTextSize(13);
+        reminders.setMinHeight(ui.dp(48));
+        reminders.setSwitchPadding(smallPad);
+        reminders.setThumbTintList(fastStartSwitch.getThumbTintList());
+        reminders.setTrackTintList(fastStartSwitch.getTrackTintList());
+        reminders.setOnCheckedChangeListener((v,on) -> {
+            if (syncingReminders) return;
+            if (!on || LilyNotifications.permitted(this)) {
+                LilyNotifications.enable(this,on);
+            } else if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0) {
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, ALLOW_REMINDERS);
+            } else notificationSettings();
+            syncReminders();
+        });
+        if (cfg.screenWidthDp >= 360 && cfg.fontScale <= 1.1f &&
+                (Locale.getDefault().getLanguage().matches("zh|ko|ja|en"))) {
+            LinearLayout options = new LinearLayout(this);
+            options.setGravity(Gravity.CENTER_VERTICAL);
+            fastStartSwitch.setPadding(0,0,smallPad,0);
+            options.addView(fastStartSwitch,new LinearLayout.LayoutParams(0,-2,1));
+            options.addView(reminders,new LinearLayout.LayoutParams(0,-2,1));
+            home.addView(options);
+        } else {
+            home.addView(fastStartSwitch);
+            home.addView(reminders);
+        }
         ScrollView extensionScroll = new ScrollView(this);
         extensionScroll.addView(extensionArea);
         LinearLayout.LayoutParams extensionParams = new LinearLayout.LayoutParams(
@@ -253,23 +375,26 @@ public final class MemorialStartupActivity extends Activity {
 
         TextView homeUpdate = new TextView(this);
         homeUpdate.setTextColor(Color.rgb(255, 190, 105));
-        homeUpdate.setTextSize(12);
+        homeUpdate.setTextSize(14);
+        homeUpdate.setGravity(Gravity.CENTER_VERTICAL);
+        homeUpdate.setMinHeight(ui.dp(48));
         homeUpdate.setVisibility(View.GONE);
         homeUpdate.setOnClickListener(view -> selectLauncherPage(2));
         home.addView(homeUpdate);
 
-        startButton = new Button(this);
-        startButton.setAllCaps(false);
-        startButton.setText(startAction(Locale.getDefault()));
-        startButton.setTextSize(16);
-        startButton.setTextColor(Color.WHITE);
-        startButton.setBackgroundColor(Color.rgb(234, 78, 126));
-        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        buttonParams.topMargin = smallPad;
-        home.addView(startButton, buttonParams);
+        startButton = ui.action(startAction(Locale.getDefault()), null);
+        ui.surface(startButton, LauncherStyle.PINK, LauncherStyle.BG);
+        startButton.setGravity(Gravity.CENTER);
+        startButton.setTypeface(Typeface.DEFAULT_BOLD);
+        startButton.setTextSize(17);
+        startButton.setMinHeight(ui.dp(54));
+        home.addView(startButton);
+        failureHelp = ui.action(LauncherText.get(LauncherText.SUPPORT), view -> updates.openSupport());
+        failureHelp.setVisibility(View.GONE);
+        home.addView(failureHelp);
         saveTransfer = new SaveTransferController(this, startButton, exportButton, importButton);
 
+        slots = new LauncherSlots(this,ui,saveTransfer,slotRows,guidance);
         LinearLayout about = new LinearLayout(this);
         about.setOrientation(LinearLayout.VERTICAL);
         ScrollView aboutScroll = new ScrollView(this);
@@ -280,40 +405,54 @@ public final class MemorialStartupActivity extends Activity {
         TextView updateStatus = launcherLabel("", smallPad);
         updates = new UpdateController(this, (message, available) -> {
             updateStatus.setText(message);
+            updateStatus.setVisibility(View.VISIBLE);
             homeUpdate.setText(message);
             homeUpdate.setVisibility(available ? View.VISIBLE : View.GONE);
         }, this::appendTerminal);
+        about.addView(ui.heading(LauncherText.get(LauncherText.ABOUT)));
         about.addView(launcherLabel(updates.description(), smallPad));
+        updateStatus.setVisibility(View.GONE);
         about.addView(updateStatus);
-        about.addView(launcherButton(LauncherText.get(LauncherText.CHECK), view -> updates.check(false)));
-        Button website = launcherButton(LauncherText.get(LauncherText.WEBSITE), view -> updates.openWebsite());
+        about.addView(ui.action(LauncherText.get(LauncherText.CHECK), view -> updates.check(false)));
+        Button website = ui.action(LauncherText.get(LauncherText.WEBSITE), view -> updates.openWebsite());
         website.setEnabled(updates.hasSource());
-        about.addView(website);
-        Button support = launcherButton(LauncherText.get(LauncherText.SUPPORT), view -> updates.openSupport());
+
+        Button support = ui.action(LauncherText.get(LauncherText.SUPPORT), view -> updates.openSupport());
         support.setEnabled(updates.hasSource());
-        about.addView(support);
-        about.addView(launcherLabel(LauncherText.get(LauncherText.UPDATE_NOTE), smallPad));
+
+        about.addView(launcherLabel(LauncherGuide.text(LauncherGuide.UPDATE), smallPad));
         Switch automatic = new Switch(this);
         automatic.setText(LauncherText.get(LauncherText.AUTO));
         automatic.setTextColor(Color.rgb(218, 238, 220));
         automatic.setChecked(getSharedPreferences("ggfm_startup_options", MODE_PRIVATE).getBoolean("check_updates", true));
         automatic.setOnCheckedChangeListener((button, checked) ->
             getSharedPreferences("ggfm_startup_options", MODE_PRIVATE).edit().putBoolean("check_updates", checked).apply());
+        automatic.setMinHeight(ui.dp(48));
+        automatic.setSwitchPadding(smallPad);
         about.addView(automatic);
-        about.addView(launcherLabel(LauncherText.get(LauncherText.REPOSITORIES), smallPad));
-        about.addView(launcherButton("Guitar Girl Resuscitation", view -> UpdateController.openLink(this, "https://github.com/guitar-girl-resuscitation")));
+        automatic.setPadding(0, 0, 0, smallPad);
+        about.addView(ui.heading(LauncherGuide.text(LauncherGuide.COMMUNITY)));
+        about.addView(ui.action("Discord   /   GitHub",v -> community(false)));
+        about.addView(support);
+        about.addView(website);
+        about.addView(ui.heading(LauncherText.get(LauncherText.REPOSITORIES)));
+        about.addView(ui.action("Guitar Girl Resuscitation", view -> UpdateController.openLink(this, "https://github.com/guitar-girl-resuscitation")));
         for (String repo : new String[]{"server", "patch", "patcher"}) {
-            about.addView(launcherButton("memorial-" + repo, view -> UpdateController.openLink(this,
+            about.addView(ui.action("memorial-" + repo, view -> UpdateController.openLink(this,
                     "https://github.com/guitar-girl-resuscitation/guitar-girl-memorial-" + repo)));
         }
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         for (int i = 0; i < 3; i++) {
             final int page = i;
-            navigation[i] = launcherButton(LauncherText.get(i), view -> selectLauncherPage(page));
+            navigation[i] = ui.action(LauncherText.get(i == 2 ? LauncherText.SHORT_ABOUT : i),
+                    view -> selectLauncherPage(page));
+            navigation[i].setGravity(Gravity.CENTER);
+            navigation[i].setPadding(0, ui.dp(8), 0, ui.dp(8));
             navigation[i].setTextSize(12);
             tabs.addView(navigation[i], new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         }
+        tabs.setPadding(0, smallPad, 0, 0);
         root.addView(tabs);
         selectLauncherPage(0);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -323,7 +462,8 @@ public final class MemorialStartupActivity extends Activity {
                 DisplayCutout cutout = insets.getDisplayCutout();
                 if (cutout != null) top = Math.max(top, cutout.getSafeInsetTop());
             }
-            view.setPadding(pad, smallPad + top, pad, smallPad + bottom);
+            view.setPadding(pad + insets.getSystemWindowInsetLeft(), smallPad + top,
+                    pad + insets.getSystemWindowInsetRight(), smallPad + bottom);
             return insets;
         });
         root.requestApplyInsets();
@@ -334,25 +474,20 @@ public final class MemorialStartupActivity extends Activity {
         TextView label = new TextView(this);
         label.setText(text);
         label.setTextSize(13);
-        label.setTextColor(Color.rgb(218, 238, 220));
+        label.setTextColor(LauncherStyle.MUTED);
         label.setPadding(padding, padding, padding, padding);
         return label;
     }
 
-    private Button launcherButton(String text, View.OnClickListener click) {
-        Button button = new Button(this);
-        button.setAllCaps(false);
-        button.setText(text);
-        button.setTextSize(13);
-        button.setOnClickListener(click);
-        return button;
-    }
-
     private void selectLauncherPage(int selected) {
+        if (selected==1 && slots!=null) slots.refresh();
         for (int i = 0; i < launcherPages.length; i++) {
             launcherPages[i].setVisibility(i == selected ? View.VISIBLE : View.GONE);
-            navigation[i].setTextColor(i == selected ? Color.rgb(255, 103, 157) : Color.rgb(228, 232, 238));
-            navigation[i].setBackgroundColor(Color.rgb(40, 34, 45));
+            boolean active = selected == i;
+            navigation[i].setSelected(active);
+            navigation[i].setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            ui.surface(navigation[i], active ? 0xff402536 : LauncherStyle.PANEL,
+                    active ? LauncherStyle.PINK : LauncherStyle.MUTED);
         }
     }
 
@@ -373,6 +508,12 @@ public final class MemorialStartupActivity extends Activity {
         logEpochMillis = System.currentTimeMillis();
         startButton.setEnabled(false);
         fastStartSwitch.setEnabled(false);
+        fastStartSwitch.setVisibility(View.GONE);
+        reminders.setVisibility(View.GONE);
+        guidance.setVisibility(View.GONE);
+        ui.surface(startButton, LauncherStyle.PANEL, LauncherStyle.MINT);
+        startButton.setTextColor(LauncherStyle.MINT);
+        startButton.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         startButton.setText(words.startingServer);
         try {
             startupStage = "native.banner.load";
@@ -463,6 +604,7 @@ public final class MemorialStartupActivity extends Activity {
             append("server: startServer returned success; database, identity and loopback ready");
             Log.i(TAG, "bootstrap: server, database, login and USN are ready");
 
+            runOnUiThread(() -> startButton.setText(words.loadingRuntime));
             startupStage = "native.sdk.compatibility";
             append("sdk: loading retired native compatibility library");
             int sdkResult = MemorialNative.prepareRetiredNativeSdks();
@@ -488,6 +630,7 @@ public final class MemorialStartupActivity extends Activity {
                 append("[WARN] pass: season lookup failed; using original subscription windows");
             }
             RuntimeJournal.event("pass lookup and admin initialization complete");
+            LilyNotifications.begin(app);
             MemorialLifecycle.register(app);
             runOnUiThread(() -> patchRuntimeAndLaunch(visibleSince));
         } catch (Throwable failure) {
@@ -537,6 +680,7 @@ public final class MemorialStartupActivity extends Activity {
         }
         logPumpRunning = false;
         try {
+            startButton.setText(words.launching);
             startupStage = "unity.activity.launch";
             append("scene: launching " + UNITY_ACTIVITY + "; runtime Hooks install when IL2CPP loads");
             bringUnityToFront();
@@ -573,7 +717,12 @@ public final class MemorialStartupActivity extends Activity {
         mainHandler.removeCallbacks(logPump);
         appendTerminal("[ERROR] stage=" + startupStage + "\n" + line);
         runOnUiThread(() -> {
-            startButton.setText(words.failed);
+            selectLauncherPage(0);
+            startButton.setVisibility(View.GONE);
+            guidance.setTextColor(LauncherStyle.PINK);
+            guidance.setText(words.failed);
+            guidance.setVisibility(View.VISIBLE);
+            if (updates.hasSource()) failureHelp.setVisibility(View.VISIBLE);
             startButton.setEnabled(false);
         });
     }

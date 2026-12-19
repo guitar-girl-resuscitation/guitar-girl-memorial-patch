@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <vector>
 #include <string>
 
 extern "C" {
@@ -21,6 +22,8 @@ std::int32_t ggfm_server_begin_login(std::int64_t, std::int32_t);
 std::int64_t ggfm_server_active_usn();
 std::size_t ggfm_server_drain_logs(char*, std::size_t);
 std::size_t ggfm_server_startup_banner(std::uint32_t, char*, std::size_t);
+std::int32_t ggfm_server_slots(const char*, std::int32_t, std::int64_t, const char*,
+                               std::uint8_t*, std::size_t) __attribute__((weak));
 std::int32_t ggfm_server_transfer_save(const char*, const char*, bool);
 std::int32_t ggfm_server_prepare_shutdown();
 std::int32_t ggfm_server_stop();
@@ -144,6 +147,24 @@ Java_org_guitargirlresuscitation_memorial_MemorialNative_startupBanner(
       columns > 0 ? static_cast<std::uint32_t>(columns) : 0, buffer, sizeof(buffer));
   if (required > sizeof(buffer)) return env->NewStringUTF("AIRISUTEK\n");
   return env->NewStringUTF(buffer);
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_org_guitargirlresuscitation_memorial_MemorialNative_slots(
+    JNIEnv* env, jclass, jstring directory, jint action, jlong id, jbyteArray name) {
+  if (!ggfm_server_slots || !name) return nullptr;
+  const auto dir = Utf8(env, directory);
+  const auto size = env->GetArrayLength(name);
+  if (size > 256) return nullptr;
+  char alias[257]{};
+  env->GetByteArrayRegion(name, 0, size, reinterpret_cast<jbyte*>(alias));
+  if (env->ExceptionCheck() || std::memchr(alias, 0, size)) return nullptr;
+  std::vector<std::uint8_t> bytes(action == 0 ? 1024 * 1024 : 0);
+  const auto length = ggfm_server_slots(dir.c_str(), action, id, alias, bytes.data(), bytes.size());
+  if (length < 0 || static_cast<std::size_t>(length) > bytes.size()) return nullptr;
+  auto result = env->NewByteArray(length);
+  if (result && length) env->SetByteArrayRegion(result, 0, length, reinterpret_cast<const jbyte*>(bytes.data()));
+  return result;
 }
 
 extern "C" JNIEXPORT jint JNICALL
