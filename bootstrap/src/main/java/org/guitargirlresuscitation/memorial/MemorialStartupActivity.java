@@ -121,6 +121,7 @@ public final class MemorialStartupActivity extends Activity {
             } catch (Exception failure) { appendTerminal("[WARN] previous-process: " + startupFailureDetails(failure)); }
         }
         startButton.setOnClickListener(view -> startBootstrap());
+        updates.reportUpgrade();
         if (state == null && !getSharedPreferences("ggfm_startup_options", MODE_PRIVATE).getBoolean("hide_community", false))
             community(true);
         else automaticCheck();
@@ -430,6 +431,17 @@ public final class MemorialStartupActivity extends Activity {
         automatic.setMinHeight(ui.dp(48));
         automatic.setSwitchPadding(smallPad);
         about.addView(automatic);
+        Switch counts = new Switch(this);
+        counts.setText(LauncherGuide.text(LauncherGuide.DAILY));
+        counts.setTextColor(LauncherStyle.INK);
+        counts.setMinHeight(ui.dp(48));
+        counts.setSwitchPadding(smallPad);
+        counts.setEnabled(updates.hasSource());
+        counts.setChecked(updates.hasSource() && getSharedPreferences("ggfm_startup_options", MODE_PRIVATE)
+                .getBoolean("daily_starts",true));
+        counts.setOnCheckedChangeListener((button,checked) -> getSharedPreferences("ggfm_startup_options", MODE_PRIVATE)
+                .edit().putBoolean("daily_starts",checked).apply());
+        about.addView(counts);
         automatic.setPadding(0, 0, 0, smallPad);
         about.addView(ui.heading(LauncherGuide.text(LauncherGuide.COMMUNITY)));
         about.addView(ui.action("Discord   /   GitHub",v -> community(false)));
@@ -497,6 +509,7 @@ public final class MemorialStartupActivity extends Activity {
             appendTerminal("[WARN] bootstrap: startup already running");
             return;
         }
+        updates.reportStart();
         RuntimeJournal.start(visibleLog.toString());
         StringBuilder splits = new StringBuilder();
         if (getApplicationInfo().splitSourceDirs != null)

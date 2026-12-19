@@ -22,7 +22,7 @@ class StartupReleaseTests(unittest.TestCase):
         self.assertIn('.setNegativeButton(DiagnosticText.get(6), null)', source)
         self.assertIn('-> openWebsite()', source)
         self.assertIn('UpdateRules.compatible', source)
-        self.assertIn('UpdateRules.newer', source)
+        self.assertIn('UpdateRules.gameChanged', source)
         self.assertNotIn('elapsed < 24', source)
         self.assertIn('setInstanceFollowRedirects(false)', source)
 

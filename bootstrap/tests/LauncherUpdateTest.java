@@ -3,6 +3,19 @@ import java.util.Locale;
 public final class LauncherUpdateTest {
     private static void check(boolean condition) { if (!condition) throw new AssertionError(); }
     public static void main(String[] args) {
+        String game=new String(new char[64]).replace('\0','a');
+        check(!UpdateRules.gameChanged(800001,800009,game,game));
+        check(UpdateRules.gameChanged(800001,800009,game,game.replace('a','b')));
+        check(UpdateRules.gameChanged(800001,800009,"",""));
+        check(!UpdateRules.gameChanged(800009,800001,game,""));
+        check(!UpdateRules.upgraded(0,800061,false));
+        check(UpdateRules.upgraded(0,800061,true));
+        check(UpdateRules.upgraded(800060,800061,true));
+        check(!UpdateRules.upgraded(800061,800061,true));
+        check(!UpdateRules.upgraded(800061,800060,true));
+        check(!UpdateRules.shouldReport(false,30,29));
+        check(!UpdateRules.shouldReport(true,30,30));
+        check(UpdateRules.shouldReport(true,31,30));
         check(UpdateRules.newer(800001, 800009));
         check(!UpdateRules.newer(800009, 800009));
         check(!UpdateRules.newer(800009, 800001));
@@ -21,7 +34,7 @@ public final class LauncherUpdateTest {
         for (String locale : new String[]{"en","zh-CN","zh-TW","ja","ko","vi","es","it","id","th","pt","hi","fr"}) {
             Locale.setDefault(Locale.forLanguageTag(locale));
             for (int key = 0; key <= LauncherText.IMPORT_WARNING; key++) check(!LauncherText.get(key).trim().isEmpty());
-            for (int key=0; key<=LauncherGuide.NAME; key++) check(!LauncherGuide.text(key).trim().isEmpty());
+            for (int key=0; key<=LauncherGuide.DAILY; key++) check(!LauncherGuide.text(key).trim().isEmpty());
             for (int key = 0; key < 7; key++) check(!DiagnosticText.get(key).trim().isEmpty());
         }
         check(LilySchedule.language(Locale.forLanguageTag("zh-Hant")).equals("ZH_CHT"));

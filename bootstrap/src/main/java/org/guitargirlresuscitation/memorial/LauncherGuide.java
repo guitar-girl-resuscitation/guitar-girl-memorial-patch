@@ -5,7 +5,7 @@ import java.util.Locale;
 final class LauncherGuide {
     static final int NOTIFY=0, NEW=1, RENAME=2, SELECT=3, NEXT=4, EXPORT=5,
             MOVE=6, UPDATE=7, COMMUNITY=8, INVITE=9, HIDE=10, PERMISSION=11, EMPTY=12,
-            ERROR=13, NAME=14;
+            ERROR=13, NAME=14, DAILY=15;
     static String text(int key) {
         Locale locale = Locale.getDefault();
         String lang = locale.getLanguage();
@@ -28,7 +28,8 @@ final class LauncherGuide {
                 "Allow notifications in Android settings.",
                 "Start a game or create a save here.",
                 "Could not access saves.",
-                "Choose a name"
+                "Choose a name",
+                "Launch and update statistics"
             }; break;
             case "zh": copy=new String[]{
                 "莉莉的消息",
@@ -45,7 +46,8 @@ final class LauncherGuide {
                 "请在系统设置中允许通知。",
                 "可以直接开始游戏，也可以在这里新建存档。",
                 "无法访问存档。",
-                "输入存档别名"
+                "输入存档别名",
+                "启动与更新统计"
             }; break;
             case "tw": copy=new String[]{
                 "莉莉的訊息",
@@ -62,7 +64,8 @@ final class LauncherGuide {
                 "請在系統設定中允許通知。",
                 "可以直接開始遊戲，也可以在這裡新增存檔。",
                 "無法存取存檔。",
-                "輸入存檔別名"
+                "輸入存檔別名",
+                "啟動與更新統計"
             }; break;
             case "ja": copy=new String[]{
                 "リリーからのお知らせ",
@@ -79,7 +82,8 @@ final class LauncherGuide {
                 "端末の設定で通知を許可してください。",
                 "ゲームを始めるか、ここでセーブを作成できます。",
                 "セーブを開けません。",
-                "セーブ名"
+                "セーブ名",
+                "起動と更新の統計"
             }; break;
             case "ko": copy=new String[]{
                 "릴리의 알림",
@@ -96,7 +100,8 @@ final class LauncherGuide {
                 "기기 설정에서 알림을 허용하세요.",
                 "게임을 시작하거나 여기서 새로 저장하세요.",
                 "저장 데이터를 열 수 없습니다.",
-                "저장 이름"
+                "저장 이름",
+                "실행 및 업데이트 통계"
             }; break;
             case "es": copy=new String[]{
                 "Mensajes de Lily",
@@ -113,7 +118,8 @@ final class LauncherGuide {
                 "Permite las notificaciones en los ajustes.",
                 "Inicia el juego o crea una partida aquí.",
                 "No se pudo acceder a las partidas.",
-                "Nombre"
+                "Nombre",
+                "Estadísticas de inicio y actualización"
             }; break;
             case "it": copy=new String[]{
                 "Messaggi di Lily",
@@ -130,7 +136,8 @@ final class LauncherGuide {
                 "Consenti le notifiche nelle impostazioni.",
                 "Avvia il gioco o crea una partita qui.",
                 "Salvataggi non accessibili.",
-                "Nome"
+                "Nome",
+                "Statistiche di avvio e aggiornamento"
             }; break;
             case "pt": copy=new String[]{
                 "Mensagens de Lily",
@@ -147,7 +154,8 @@ final class LauncherGuide {
                 "Permita notificações nos ajustes.",
                 "Inicie o jogo ou crie um novo aqui.",
                 "Não foi possível acessar os dados.",
-                "Nome"
+                "Nome",
+                "Estatísticas de uso e atualização"
             }; break;
             case "id": copy=new String[]{
                 "Pesan dari Lily",
@@ -164,7 +172,8 @@ final class LauncherGuide {
                 "Izinkan notifikasi di pengaturan.",
                 "Mulai bermain atau buat simpanan di sini.",
                 "Simpanan tidak dapat dibuka.",
-                "Nama"
+                "Nama",
+                "Statistik pembukaan dan pembaruan"
             }; break;
             case "vi": copy=new String[]{
                 "Tin nhắn từ Lily",
@@ -181,7 +190,8 @@ final class LauncherGuide {
                 "Cho phép thông báo trong cài đặt.",
                 "Bắt đầu chơi hoặc tạo bản lưu ở đây.",
                 "Không thể mở bản lưu.",
-                "Tên"
+                "Tên",
+                "Thống kê lượt mở và cập nhật"
             }; break;
             case "th": copy=new String[]{
                 "ข้อความจากลิลี่",
@@ -198,7 +208,8 @@ final class LauncherGuide {
                 "อนุญาตการแจ้งเตือนในการตั้งค่า",
                 "เริ่มเกมหรือสร้างเซฟที่นี่",
                 "เปิดเซฟไม่ได้",
-                "ชื่อเซฟ"
+                "ชื่อเซฟ",
+                "สถิติการเปิดเกมและอัปเดต"
             }; break;
             case "hi": copy=new String[]{
                 "लिली के संदेश",
@@ -215,7 +226,8 @@ final class LauncherGuide {
                 "सेटिंग में सूचनाओं की अनुमति दें।",
                 "खेल शुरू करें या नया सेव बनाएँ।",
                 "सेव नहीं खुला।",
-                "नाम"
+                "नाम",
+                "लॉन्च और अपडेट के आँकड़े"
             }; break;
         }
         return copy[key];

@@ -36,7 +36,9 @@ final class UpdateController {
     static final class InstalledBuild {
         private String origin;
         private String signer;
+        private String gameBuild;
         private long installedCode;
+        private boolean replaced;
         private String installedName = "";
 
         String supportUrl() { return origin == null ? null : origin + "/#support"; }
@@ -46,6 +48,7 @@ final class UpdateController {
                 boolean modern = Build.VERSION.SDK_INT >= 28;
                 PackageInfo info = activity.getPackageManager().getPackageInfo(activity.getPackageName(),
                         modern ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES);
+                replaced = info.lastUpdateTime > info.firstInstallTime;
                 installedCode = modern ? info.getLongVersionCode() : info.versionCode;
                 installedName = info.versionName;
                 android.content.pm.Signature[] signatures = modern ? info.signingInfo.getApkContentsSigners() : info.signatures;
@@ -66,6 +69,7 @@ final class UpdateController {
                 URL url = new URL(candidate);
                 if (!"https".equals(url.getProtocol()) || url.getHost().isEmpty() || url.getUserInfo() != null
                         || !url.getPath().isEmpty() || url.getQuery() != null || url.getRef() != null) return;
+                gameBuild = source.optString("gameBuild","");
                 origin = candidate;
             } catch (Exception failure) {
                 // CLI/older packages legitimately have no update source. Never guess one.
@@ -104,6 +108,49 @@ final class UpdateController {
         try { activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
         catch (android.content.ActivityNotFoundException ignored) { }
     }
+    // Store the last observed build locally, including when reporting is off.
+    // On the first migration Android's install timestamps distinguish a new install.
+    void reportUpgrade() {
+        if (!hasSource()) return;
+        android.content.SharedPreferences prefs = activity.getSharedPreferences("ggfm_startup_options", Activity.MODE_PRIVATE);
+        long before=prefs.getLong("seen_build",0);
+        prefs.edit().putLong("seen_build",build.installedCode).apply();
+        if (UpdateRules.upgraded(before,build.installedCode,build.replaced)) report(true);
+    }
+
+    void reportStart() { report(false); }
+
+    private void report(boolean upgrade) {
+        if (!hasSource()) return;
+        android.content.SharedPreferences prefs = activity.getSharedPreferences("ggfm_startup_options", Activity.MODE_PRIVATE);
+        long day = Math.floorDiv(System.currentTimeMillis(), 86400000L);
+        boolean enabled = prefs.getBoolean("daily_starts",true);
+        if (!enabled || (!upgrade && !UpdateRules.shouldReport(enabled,day,prefs.getLong("reported_day",-1)))) return;
+        new Thread(() -> {
+            HttpsURLConnection request = null;
+            try {
+                request = (HttpsURLConnection) new URL(build.origin + "/api/v1/update").openConnection();
+                request.setConnectTimeout(2000);
+                request.setReadTimeout(2000);
+                request.setInstanceFollowRedirects(false);
+                request.setUseCaches(false);
+                request.setRequestMethod("POST");
+                request.setRequestProperty("X-GGFM-Event",upgrade ? "upgrade" : "daily-start");
+                if (upgrade) request.setRequestProperty("X-GGFM-Version",Long.toString(build.installedCode));
+                request.setRequestProperty("User-Agent","GGFM-Start");
+                request.setDoOutput(true);
+                request.setFixedLengthStreamingMode(0);
+                if (!prefs.getBoolean("daily_starts",true)) return;
+                request.getOutputStream().close();
+                if (request.getResponseCode()==204 && !upgrade) prefs.edit().putLong("reported_day",day).apply();
+            } catch (Exception ignored) {
+                // Offline play never waits for a report, and there is no background retry.
+            } finally {
+                if (request != null) request.disconnect();
+            }
+        }, upgrade ? "ggfm-upgrade" : "ggfm-daily-start").start();
+    }
+
     void check(boolean automatic) {
         if (build.origin == null) { listener.result(LauncherText.get(LauncherText.NO_SOURCE), false); return; }
         android.content.SharedPreferences prefs = activity.getSharedPreferences("ggfm_startup_options", Activity.MODE_PRIVATE);
@@ -146,8 +193,9 @@ final class UpdateController {
                     long code = latest.getLong("versionCode");
                     if (code <= 0 || code > 2100000000L) throw new java.io.IOException("invalid version");
                     prefs.edit().putLong("update_latest_code", code).apply();
-                    available = UpdateRules.newer(build.installedCode, code);
-                    message = LauncherText.get(available ? LauncherText.AVAILABLE : LauncherText.CURRENT) + " (" + code + ")";
+                    available = UpdateRules.gameChanged(build.installedCode, code, build.gameBuild,
+                            latest.optString("gameBuild",""));
+                    message = LauncherText.get(available ? LauncherText.AVAILABLE : LauncherText.CURRENT) + " (" + (available ? code : build.installedCode) + ")";
                     diagnostic.accept("[INFO] update.check: compatible remote=" + code + " newer=" + available);
                 }
             } catch (Exception failure) {
