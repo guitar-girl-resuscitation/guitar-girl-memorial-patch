@@ -7,6 +7,19 @@ JAVA = ROOT / "bootstrap/src/main/java/org/guitargirlresuscitation/memorial"
 
 
 class StartupReleaseTests(unittest.TestCase):
+    def test_client_uses_unity_loader_and_process_local_transport(self):
+        loader = (ROOT / "native-core/src/standalone_loader.cpp").read_text(encoding="utf-8")
+        for symbol in ('"connect"', '"dlopen"', 'SystemHook(', 'SO_BINDTODEVICE'):
+            self.assertNotIn(symbol, loader)
+        native = (JAVA / "MemorialNative.java").read_text(encoding="utf-8")
+        self.assertIn("com.unity3d.player.NativeLoader", native)
+        self.assertNotIn('loadLibrary("il2cpp")', native)
+        admin = (JAVA / "MemorialAdminClient.java").read_text(encoding="utf-8")
+        self.assertNotIn("HttpURLConnection", admin)
+        bridge = (ROOT / "native-core/src/bootstrap_jni.cpp").read_text(encoding="utf-8")
+        self.assertIn("ggfm_server_start_local(", bridge)
+        self.assertNotIn("ggfm_server_start(", bridge)
+
     def test_failure_drains_native_logs_and_keeps_export_available(self):
         startup = (JAVA / "MemorialStartupActivity.java").read_text(encoding="utf-8")
         error = startup.split('private void appendError(String line)', 1)[1].split('private void pauseMilestone', 1)[0]

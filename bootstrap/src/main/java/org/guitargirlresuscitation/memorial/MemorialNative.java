@@ -15,13 +15,16 @@ final class MemorialNative {
             long unixSeconds,
             int utcOffsetMinutes,
             String capability, String startupPath);
-    static void loadGameRuntime() {
-        // Use the application's ClassLoader namespace. A native dlopen from the
-        // bootstrap worker can create a different linker view from Unity's.
-        System.loadLibrary("il2cpp");
+    static void loadGameRuntime(String nativeDir) throws ReflectiveOperationException {
+        // Invoke the same idempotent loader UnityPlayer uses. It owns both
+        // handles and calls Unity's JNI_OnLoad before loading IL2CPP.
+        System.loadLibrary("main");
+        Class<?> loader = Class.forName("com.unity3d.player.NativeLoader");
+        if (!Boolean.TRUE.equals(loader.getMethod("load", String.class).invoke(null, nativeDir))) {
+            throw new IllegalStateException("Unity NativeLoader.load failed");
+        }
     }
     static int prepareRetiredNativeSdks() {
-        // startServer installs the loopback-only boundary before this call.
         // Loading the original library does not create a Firebase App; it only
         // exposes the pinned Messaging entry points for deterministic Hooks.
         RuntimeJournal.event("loader retired SDK begin");
@@ -31,8 +34,6 @@ final class MemorialNative {
     }
     private static native int installRetiredNativeSdkHooks();
     static native int installRuntimeHooks(boolean firebaseOnlyDiagnostic);
-    static native int armRuntimeHooks(boolean firebaseOnlyDiagnostic);
-    static native String endpoint();
     static native void setPassAnchor(long day, int season);
     static native String drainServerLogs();
     static native String startupBanner(int columns);

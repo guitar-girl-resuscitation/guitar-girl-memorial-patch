@@ -1,14 +1,9 @@
 package org.guitargirlresuscitation.memorial;
 
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.Scanner;
-import java.util.TimeZone;
 import org.json.JSONObject;
 
-/** Package-private loopback transport used by the in-game NGUI memorial menu. */
+/** Package-private in-process transport used by the in-game NGUI memorial menu. */
 final class MemorialAdminClient {
     static void recordGameplayEvent(String message) { RuntimeJournal.event(message); }
     static void showPage(String title, String[] labels, String close, String supportLocale, long generation) {
@@ -51,62 +46,18 @@ final class MemorialAdminClient {
     static void lilyMessage(int id, long delayMillis, String json) {
         LilyNotifications.fromGame(id, delayMillis, json);
     }
-    private static String endpoint;
-    private static String capability;
 
-    static synchronized void initialize(String nextEndpoint, String nextCapability) {
-        endpoint = nextEndpoint;
-        capability = nextCapability;
-    }
+    private static native byte[] dispatch(String method, String path, byte[] body, long sequence);
 
-    /** Returns an ASCII status line followed by the unmodified response body. */
     static synchronized String request(String method, String path, String body, long requestSeq) {
-        if (endpoint == null || capability == null || path == null || !path.startsWith("/")) {
-            return "599\nmemorial transport is not initialized";
-        }
-        HttpURLConnection connection = null;
+        if (path == null || !path.startsWith("/memorial/v1/")) return "599\ninvalid local path";
         String operation = "admin " + method + " " + path + " seq=" + requestSeq;
         RuntimeJournal.event(operation + " begin");
-        try {
-            connection = (HttpURLConnection) new URL(endpoint + path).openConnection(java.net.Proxy.NO_PROXY);
-            connection.setInstanceFollowRedirects(false);
-            connection.setConnectTimeout(2_000);
-            connection.setReadTimeout(3_000);
-            connection.setUseCaches(false);
-            connection.setRequestMethod(method);
-            connection.setRequestProperty("X-GGFM-Session", capability);
-            if (!"GET".equals(method)) {
-                long nowMillis = System.currentTimeMillis();
-                connection.setRequestProperty("X-GGFM-Request-Seq", Long.toString(requestSeq));
-                connection.setRequestProperty("X-GGFM-Device-Time", Long.toString(nowMillis / 1000L));
-                connection.setRequestProperty(
-                        "X-GGFM-UTC-Offset",
-                        Integer.toString(TimeZone.getDefault().getOffset(nowMillis) / 60_000));
-            }
-            if (body != null && !body.isEmpty()) {
-                byte[] payload = body.getBytes(StandardCharsets.UTF_8);
-                connection.setDoOutput(true);
-                connection.setFixedLengthStreamingMode(payload.length);
-                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                connection.getOutputStream().write(payload);
-            }
-            int status = connection.getResponseCode();
-            InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
-            String response = "";
-            if (stream != null) {
-                try (InputStream input = stream;
-                     Scanner scanner = new Scanner(input, StandardCharsets.UTF_8.name())) {
-                    response = scanner.useDelimiter("\\A").hasNext() ? scanner.next() : "";
-                }
-            }
-            RuntimeJournal.event(operation + " status=" + status);
-            return status + "\n" + response;
-        } catch (Exception error) {
-            RuntimeJournal.event(operation + " error=" + error.getClass().getSimpleName());
-            return "599\n" + error.getClass().getSimpleName() + ": " + error.getMessage();
-        } finally {
-            if (connection != null) connection.disconnect();
-        }
+        byte[] result = dispatch(method, path,
+                (body == null ? "" : body).getBytes(StandardCharsets.UTF_8), requestSeq);
+        String reply = result == null ? "599\nlocal dispatch failed" : new String(result, StandardCharsets.UTF_8);
+        RuntimeJournal.event(operation + " status=" + reply.substring(0, 3));
+        return reply;
     }
 
     private MemorialAdminClient() {}

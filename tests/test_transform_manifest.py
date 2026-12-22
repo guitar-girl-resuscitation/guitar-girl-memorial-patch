@@ -54,7 +54,7 @@ class ManifestTransformTests(unittest.TestCase):
             self.assertEqual(receiver.get(A+"exported"), "false")
             self.assertIn("android.permission.INTERNET", permissions)
             application = root.find("application")
-            self.assertEqual("true", application.get(A + "usesCleartextTraffic"))
+            self.assertEqual("false", application.get(A + "usesCleartextTraffic"))
             activity = application.find("activity")
             provider = application.find("provider")
             metadata = application.find("meta-data")

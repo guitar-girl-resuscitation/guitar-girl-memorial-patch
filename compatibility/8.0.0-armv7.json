@@ -148,6 +148,11 @@
       "prologue": "30482DE978509FE50040A0E105508FE0"
     },
     {
+      "name": "asset.validate",
+      "rva": "0xfa7c4c",
+      "prologue": "F04F2DE92CD04DE284559FE50080A0E1"
+    },
+    {
       "name": "server.cdn",
       "rva": "0x134a414",
       "prologue": "440090E51EFF2FE1580090E51EFF2FE1"
@@ -443,9 +448,19 @@
       "prologue": "10402DE95C409FE504408FE00000D4E5"
     },
     {
-      "name": "request.setHeader",
-      "rva": "0x367c4e8",
-      "prologue": "70402DE90060A0E10150A0E10100A0E1"
+      "name": "asset.manager",
+      "rva": "0x15aaad8",
+      "prologue": "10402DE95C409FE504408FE00000D4E5"
+    },
+    {
+      "name": "asset.url",
+      "rva": "0x1703ae0",
+      "prologue": "00482DE908D04DE20000A0E300008DE5"
+    },
+    {
+      "name": "asset.size",
+      "rva": "0x17008bc",
+      "prologue": "F0412DE908D04DE2B0809FE50070A0E1"
     },
     {
       "name": "request.getUrl",

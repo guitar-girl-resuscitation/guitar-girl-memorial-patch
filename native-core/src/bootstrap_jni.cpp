@@ -1,4 +1,5 @@
 #include "ggfm/admin_bridge.hpp"
+#include "ggfm/local_transport.hpp"
 #include "ggfm/memorial_ui.hpp"
 #include "ggfm/runtime.hpp"
 #include "ggfm/startup_trace.hpp"
@@ -15,7 +16,7 @@
 extern "C" {
 std::uint32_t ggfm_server_abi_version();
 const char* ggfm_server_policy_sha256();
-std::int32_t ggfm_server_start(const char*, void*, std::int64_t, std::int32_t,
+std::int32_t ggfm_server_start_local(const char*, void*, std::int64_t, std::int32_t,
                                const char*);
 const char* ggfm_server_endpoint();
 std::int32_t ggfm_server_begin_login(std::int64_t, std::int32_t);
@@ -27,10 +28,8 @@ std::int32_t ggfm_server_slots(const char*, std::int32_t, std::int64_t, const ch
 std::int32_t ggfm_server_transfer_save(const char*, const char*, bool);
 std::int32_t ggfm_server_prepare_shutdown();
 std::int32_t ggfm_server_stop();
-bool ggfm_loader_prepare(const char* endpoint);
 bool ggfm_loader_install_retired_native_sdks();
 bool ggfm_loader_install_runtime(bool firebase_only_diagnostic);
-bool ggfm_loader_arm_runtime(bool firebase_only_diagnostic);
 }
 
 namespace {
@@ -90,7 +89,7 @@ Java_org_guitargirlresuscitation_memorial_MemorialNative_startServer(
   const auto session_capability = Utf8(env, capability);
   auto* manager = AAssetManager_fromJava(env, assets);
   ggfm::StartupTrace("server start");
-  const auto started = ggfm_server_start(directory.c_str(), manager, unix_seconds,
+  const auto started = ggfm_server_start_local(directory.c_str(), manager, unix_seconds,
                                          utc_offset_minutes,
                                          session_capability.c_str());
   if (started != 0 && started != 1) return started;
@@ -101,10 +100,9 @@ Java_org_guitargirlresuscitation_memorial_MemorialNative_startServer(
   const auto usn = ggfm_server_active_usn();
   if (usn <= 0) return -14;
   ggfm::SetRequestContext(
-      {ggfm_server_endpoint(), session_capability, usn, utc_offset_minutes});
+      {ggfm_server_endpoint(), session_capability, usn, utc_offset_minutes, 0, 0, directory});
   if (!ggfm::SetActiveUsnOnce(usn)) return -15;
   ggfm::StartupTrace("native.context ready");
-  if (!ggfm_loader_prepare(ggfm_server_endpoint())) return -11;
   return 0;
 }
 
@@ -126,17 +124,26 @@ Java_org_guitargirlresuscitation_memorial_MemorialNative_installRetiredNativeSdk
   return ggfm_loader_install_retired_native_sdks() ? 0 : -11;
 }
 
-extern "C" JNIEXPORT jint JNICALL
-Java_org_guitargirlresuscitation_memorial_MemorialNative_armRuntimeHooks(
-    JNIEnv*, jclass, jboolean firebase_only_diagnostic) {
-  return ggfm_loader_arm_runtime(firebase_only_diagnostic == JNI_TRUE) ? 0 : -11;
-}
-
-extern "C" JNIEXPORT jstring JNICALL
-Java_org_guitargirlresuscitation_memorial_MemorialNative_endpoint(
-    JNIEnv* env, jclass) {
-  const auto context = ggfm::GetRequestContext();
-  return env->NewStringUTF(context.endpoint.c_str());
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_org_guitargirlresuscitation_memorial_MemorialAdminClient_dispatch(
+    JNIEnv* env, jclass, jstring method, jstring route, jbyteArray payload, jlong sequence) {
+  const auto path = Utf8(env, route);
+  if (!path.starts_with("/memorial/v1/") || !payload || sequence < 0) return nullptr;
+  const jsize size = env->GetArrayLength(payload);
+  if (size > 2 * 1024 * 1024) return nullptr;
+  std::vector<std::uint8_t> input(size);
+  if (size) env->GetByteArrayRegion(payload, 0, size, reinterpret_cast<jbyte*>(input.data()));
+  if (env->ExceptionCheck()) return nullptr;
+  std::string output;
+  int status = ggfm::DispatchLocal(ggfm::GetRequestContext(), Utf8(env, method).c_str(),
+      path.c_str(), sequence, input.data(), size, [](void* out, const std::uint8_t* bytes, std::size_t length) {
+        static_cast<std::string*>(out)->assign(reinterpret_cast<const char*>(bytes), length);
+      }, &output);
+  if (status < 100 || status > 599) return nullptr;
+  output.insert(0, std::to_string(status) + "\n");
+  auto result = env->NewByteArray(output.size());
+  if (result) env->SetByteArrayRegion(result, 0, output.size(), reinterpret_cast<const jbyte*>(output.data()));
+  return result;
 }
 
 extern "C" JNIEXPORT jstring JNICALL

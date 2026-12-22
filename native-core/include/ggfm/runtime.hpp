@@ -13,6 +13,7 @@ struct RequestContext {
   std::int32_t utc_offset_minutes = 0;
   std::int64_t pass_anchor_day = 0;
   int pass_anchor_season = 0;
+  std::string private_directory{};
 };
 
 void SetRequestContext(RequestContext context);

@@ -1,6 +1,14 @@
 #include "ggfm/runtime_hooks.hpp"
 
 #include "ggfm/runtime.hpp"
+#include "ggfm/local_transport.hpp"
+#include <unistd.h>
+#include <fcntl.h>
+#include <vector>
+#include <mutex>
+#include <cerrno>
+#include <charconv>
+#include <cstdlib>
 #include "ggfm/memorial_ui.hpp"
 #include "ggfm/gameplay_compat.hpp"
 #include "ggfm/admin_bridge.hpp"
@@ -74,7 +82,6 @@ Il2CppString* FormatLargeInteger(BigIntegerValue value, std::int32_t precision,
   }
   return original_format_big_integer(value, precision, threshold, option, method);
 }
-std::uintptr_t set_header_address = 0;
 std::uintptr_t get_url_address = 0;
 std::uintptr_t do_server_purchase_address = 0;
 std::uintptr_t request_update_time_address = 0;
@@ -82,7 +89,6 @@ std::uintptr_t popup_base_confirm_address = 0;
 
 using UrlGetter = Il2CppString* (*)(void*, const void*);
 using SendRequest = void* (*)(void*, const void*);
-using SetHeader = void (*)(void*, Il2CppString*, Il2CppString*, const void*);
 using GetUrl = Il2CppString* (*)(void*, const void*);
 using SetInt = void (*)(Il2CppString*, std::int32_t, const void*);
 using GetInt = std::int32_t (*)(Il2CppString*, std::int32_t, const void*);
@@ -202,7 +208,6 @@ void OfflineReward(void* instance, const void* method) {
 }
 std::atomic<std::uint32_t> game_url_call_count{0};
 std::atomic<std::uint32_t> cdn_url_call_count{0};
-std::atomic<std::uint32_t> request_send_call_count{0};
 std::atomic_bool memorial_notice_seen_this_process{false};
 std::atomic_bool memorial_notice_refresh_requested{false};
 
@@ -274,57 +279,153 @@ Il2CppString* ReturnCompatibleApplicationVersion(const void*) {
   return Managed("8.0.0");
 }
 
-void* SendWithMemorialHeaders(void* request, const void* method) {
+using AssetManagerGetter = void* (*)(const void*);
+using AssetUrlGetter = Il2CppString* (*)(void*, Il2CppString*, int, int, const void*);
+using AssetSizeGetter = std::int64_t (*)(void*, Il2CppString*, int, int, const void*);
+AssetManagerGetter asset_manager = nullptr;
+AssetUrlGetter asset_url = nullptr;
+AssetSizeGetter asset_size = nullptr;
+
+// GgUtil's verifier normally makes a separate System.Net HEAD request, outside
+// UnityWebRequest. Preserve its size comparison using the packaged asset source.
+int ValidateAsset(Il2CppString* name, int bundle, int type, const void*) {
   const auto context = GetRequestContext();
-  const auto now = std::chrono::duration_cast<std::chrono::seconds>(
-                       std::chrono::system_clock::now().time_since_epoch())
-                       .count();
-  const auto set_header = reinterpret_cast<SetHeader>(set_header_address);
-  const auto sequence = NextRequestSequence();
-  const auto call = request_send_call_count.fetch_add(1, std::memory_order_relaxed) + 1;
-  const auto get_url = reinterpret_cast<GetUrl>(get_url_address);
-  const auto request_url = Utf8ForLog(get_url(request, nullptr));
-  __android_log_print(ANDROID_LOG_INFO, "GGFM",
-                      "runtime: request.send call #%u seq=%llu url=%s endpoint=%s request=%p",
-                      call, static_cast<unsigned long long>(sequence),
-                      request_url.c_str(), context.endpoint.c_str(), request);
+  void* manager = asset_manager(nullptr);
+  if (!manager || !name) return 2;
+  auto* raw = asset_url(manager, name, bundle, type, nullptr);
+  const auto url = Utf8ForLog(raw);
+  if (!raw || raw->length != static_cast<int>(url.size()) ||
+      !url.starts_with(context.endpoint + "/AssetBundles/")) return 2;
+  std::int64_t expected = -1;
+  const int status = DispatchLocal(context, "HEAD", url.c_str() + context.endpoint.size(),
+      0, nullptr, 0, [](void* output, const std::uint8_t* bytes, std::size_t size) {
+        const auto* start = reinterpret_cast<const char*>(bytes);
+        std::int64_t value = -1;
+        auto parsed = std::from_chars(start, start + size, value);
+        if (parsed.ec == std::errc{} && parsed.ptr == start + size)
+          *static_cast<std::int64_t*>(output) = value;
+      }, &expected);
+  const auto actual = asset_size(manager, name, bundle, type, nullptr);
+  const bool valid = status == 200 && expected >= 0 && actual == expected;
+  __android_log_print(valid ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR, "GGFM",
+                      "local asset validation status=%d expected=%lld actual=%lld",
+                      status, static_cast<long long>(expected), static_cast<long long>(actual));
+  return valid ? 1 : 2;
+}
 
-  // AssetBundle requests also use UnityWebRequest.  Memorial authentication is
-  // scoped to the embedded HTTP endpoint and must never be attached to file://
-  // or jar:file:// loads.
-  if (!request_url.starts_with(context.endpoint + "/")) {
-    __android_log_print(ANDROID_LOG_INFO, "GGFM",
-                        "runtime: request.send #%u bypassing memorial headers",
-                        call);
-    auto* operation = original_send(request, method);
-    __android_log_print(ANDROID_LOG_INFO, "GGFM",
-                        "runtime: request.send #%u returned operation=%p", call,
-                        operation);
-    return operation;
+// Unity owns the original operation, download handler, coroutine and completion
+// callbacks. Only replace its transport. A private unlinked file lets Unity
+// consume the returned bytes asynchronously without an HTTP client or listener.
+struct PendingReply {
+  Il2CppGcHandle operation;
+  int fd;
+};
+std::vector<PendingReply> pending_replies;
+std::mutex reply_mutex;
+
+bool InvokeRequest(void* obj, const char* name, void** args, void** result = nullptr) {
+  if (!obj) return false;
+  const auto* fn = class_get_method(object_get_class(obj), name, args ? 1 : 0);
+  if (!fn) return false;
+  void* error = nullptr;
+  void* value = runtime_invoke(fn, obj, args, &error);
+  if (result) *result = value;
+  return !error;
+}
+
+void ReapReplies() {
+  std::erase_if(pending_replies, [](PendingReply entry) {
+    void* done = nullptr;
+    if (!InvokeRequest(popup_target(entry.operation), "get_isDone", nullptr, &done) ||
+        !done || !*static_cast<bool*>(object_unbox(done))) return false;
+    popup_release(entry.operation);
+    close(entry.fd);
+    return true;
+  });
+}
+
+struct LocalOutput {
+  int fd;
+  bool ready = false;
+
+  static void Write(void* opaque, const std::uint8_t* bytes, std::size_t size) {
+    auto& out = *static_cast<LocalOutput*>(opaque);
+    while (size) {
+      auto n = write(out.fd, bytes, size);
+      if (n < 0 && errno == EINTR) continue;
+      if (n <= 0) return;
+      size -= n;
+      bytes += n;
+    }
+    out.ready = lseek(out.fd, 0, SEEK_SET) == 0;
   }
+};
 
-  __android_log_print(ANDROID_LOG_INFO, "GGFM",
-                      "runtime: request.send #%u setting session header", call);
-  set_header(request, Managed("X-GGFM-Session"), Managed(context.capability), nullptr);
-  __android_log_print(ANDROID_LOG_INFO, "GGFM", "diag hook send seq=%llu",
-                      static_cast<unsigned long long>(sequence));
-  __android_log_print(ANDROID_LOG_INFO, "GGFM",
-                      "runtime: request.send #%u setting sequence header", call);
-  set_header(request, Managed("X-GGFM-Request-Seq"),
-             Managed(std::to_string(sequence)), nullptr);
-  __android_log_print(ANDROID_LOG_INFO, "GGFM",
-                      "runtime: request.send #%u setting device-time header", call);
-  set_header(request, Managed("X-GGFM-Device-Time"), Managed(std::to_string(now)), nullptr);
-  __android_log_print(ANDROID_LOG_INFO, "GGFM",
-                      "runtime: request.send #%u setting utc-offset header", call);
-  set_header(request, Managed("X-GGFM-UTC-Offset"),
-             Managed(std::to_string(context.utc_offset_minutes)), nullptr);
-  __android_log_print(ANDROID_LOG_INFO, "GGFM",
-                      "runtime: request.send #%u dispatching Unity request", call);
+void* SendLocal(void* request, const void* method) {
+  const auto context = GetRequestContext();
+  const auto get_url = reinterpret_cast<GetUrl>(get_url_address);
+  auto* raw = get_url(request, nullptr);
+  const auto url = Utf8ForLog(raw);
+  if (url.starts_with("file:///") || url.starts_with("jar:file:///")) {
+    return original_send(request, method);
+  }
+  // Never retry a mutation on the network, including on local dispatch failure.
+  auto fail = [&](const char* why) -> void* {
+    __android_log_print(ANDROID_LOG_ERROR, "GGFM", "local request failed: %s", why);
+    void* missing = Managed("file:///ggfm-unavailable");
+    return InvokeRequest(request, "set_url", &missing) ? original_send(request, method) : nullptr;
+  };
+  if (!raw || raw->length != static_cast<int>(url.size()) || context.endpoint.empty() ||
+      !url.starts_with(context.endpoint + "/")) return fail("non-local URL");
+  const auto path = url.substr(context.endpoint.size());
+  std::size_t pending;
+  {
+    std::scoped_lock lock(reply_mutex);
+    ReapReplies();
+    pending = pending_replies.size();
+  }
+  if (pending >= 64) return fail("local operation limit");
+
+  void* upload = nullptr;
+  if (!InvokeRequest(request, "get_uploadHandler", nullptr, &upload)) return fail("upload getter");
+  // Both pinned Unity ABIs store UploadHandlerRaw's owned NativeArray<byte>
+  // in m_Payload. Copy it via metadata while the upload handler is alive.
+  struct Payload { const std::uint8_t* data; int length; int allocator; } payload{};
+  if (upload) {
+    auto* field = class_get_field(object_get_class(upload), "m_Payload");
+    if (!field) return fail("unknown upload type");
+    field_get_value(upload, field, &payload);
+    if (!payload.data || payload.length <= 0 || payload.length > 2097152) return fail("upload length");
+  }
+  auto name = context.private_directory + "/ggfm-reply-XXXXXX";
+  LocalOutput out{mkostemp(name.data(), O_CLOEXEC)};
+  if (out.fd < 0) return fail("private reply");
+  if (unlink(name.c_str()) != 0) {
+    close(out.fd);
+    return fail("unlink reply");
+  }
+  void* target = Managed("file:///proc/self/fd/" + std::to_string(out.fd));
+  void* verb = Managed("GET");
+  if (!InvokeRequest(request, "set_url", &target) || !InvokeRequest(request, "set_method", &verb)) {
+    close(out.fd);
+    return fail("request setup");
+  }
+  auto seq = NextRequestSequence();
+  const int status = DispatchLocal(context, upload ? "POST" : "GET", path.c_str(), seq,
+                                   payload.data, payload.length, LocalOutput::Write, &out);
+  __android_log_print(ANDROID_LOG_INFO, "GGFM", "local dispatch seq=%llu status=%d pending=%zu",
+                      static_cast<unsigned long long>(seq), status, pending);
+  if (status < 200 || status >= 300 || !out.ready) {
+    close(out.fd);
+    return fail("server response");
+  }
   auto* operation = original_send(request, method);
-  __android_log_print(ANDROID_LOG_INFO, "GGFM",
-                      "runtime: request.send #%u returned operation=%p", call,
-                      operation);
+  if (operation) {
+    std::scoped_lock lock(reply_mutex);
+    pending_replies.push_back({popup_retain(operation, false), out.fd});
+  } else {
+    close(out.fd);
+  }
   return operation;
 }
 
@@ -776,11 +877,12 @@ HookBinding Resolve(const std::string_view name) {
   if (name.starts_with("server.") && name != "server.cdn")
     return {reinterpret_cast<void*>(ReturnGameUrl),
             reinterpret_cast<void**>(&unused_url_original)};
+  if (name == "asset.validate") return {reinterpret_cast<void*>(ValidateAsset), nullptr};
   if (name == "server.cdn")
     return {reinterpret_cast<void*>(ReturnCdnUrl),
             reinterpret_cast<void**>(&unused_url_original)};
   if (name == "request.send")
-    return {reinterpret_cast<void*>(SendWithMemorialHeaders),
+    return {reinterpret_cast<void*>(SendLocal),
             reinterpret_cast<void**>(&original_send)};
   if (name == "compat.applicationVersion")
     return {reinterpret_cast<void*>(ReturnCompatibleApplicationVersion), nullptr};
@@ -893,7 +995,6 @@ bool InstallRuntimeHooks(HookBackend& backend, const std::uintptr_t il2cpp_base,
     __android_log_print(ANDROID_LOG_ERROR, "GGFM", "popup: required GC APIs unavailable");
     return false;
   }
-  const auto* set_header = Dependency("request.setHeader");
   const auto* get_url = Dependency("request.getUrl");
   const auto* do_server_purchase = Dependency("billing.doServerPurchase");
   const auto* request_update_time = Dependency("notice.requestUpdateTime");
@@ -907,7 +1008,7 @@ bool InstallRuntimeHooks(HookBackend& backend, const std::uintptr_t il2cpp_base,
     return false;
   }
   if (!firebase_only_diagnostic &&
-      (set_header == nullptr || get_url == nullptr ||
+      (get_url == nullptr ||
        do_server_purchase == nullptr || request_update_time == nullptr || popup_base_confirm == nullptr)) {
     __android_log_print(ANDROID_LOG_ERROR, "GGFM",
                         "runtime: required dependency target is absent");
@@ -942,7 +1043,13 @@ bool InstallRuntimeHooks(HookBackend& backend, const std::uintptr_t il2cpp_base,
                         "runtime: retired startup SDK Hook profile active");
     return installed;
   }
-  set_header_address = il2cpp_base + set_header->rva;
+  const auto* manager = Dependency("asset.manager");
+  const auto* url = Dependency("asset.url");
+  const auto* size = Dependency("asset.size");
+  if (!manager || !url || !size) return false;
+  asset_manager = reinterpret_cast<AssetManagerGetter>(il2cpp_base + manager->rva);
+  asset_url = reinterpret_cast<AssetUrlGetter>(il2cpp_base + url->rva);
+  asset_size = reinterpret_cast<AssetSizeGetter>(il2cpp_base + size->rva);
   const auto* ad_global = Dependency("ads.globalManager");
   read_static = reinterpret_cast<StaticFieldGet>(dlsym(symbol_scope, "il2cpp_field_static_get_value"));
   if (!ad_global || !read_static) return false;

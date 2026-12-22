@@ -140,10 +140,8 @@ def transform(
     for event in ("BOOT_COMPLETED", "MY_PACKAGE_REPLACED", "TIMEZONE_CHANGED", "TIME_SET"):
         ET.SubElement(events, "action", {A + "name": "android.intent.action." + event})
     application.set(A + "label", label)
-    # The embedded Thrift server is plain HTTP on a randomized 127.0.0.1
-    # endpoint. Android 9+ blocks even loopback cleartext unless the app opts
-    # in. The native loader separately denies every non-loopback connect(2).
-    application.set(A + "usesCleartextTraffic", "true")
+    # Game requests are dispatched in process. The optional updater uses HTTPS.
+    application.set(A + "usesCleartextTraffic", "false")
     launcher_rebased = False
     for component in application:
         if component.tag not in {"activity", "activity-alias", "service", "receiver", "provider"}:

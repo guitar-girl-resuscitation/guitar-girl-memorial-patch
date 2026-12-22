@@ -14,12 +14,12 @@ The standalone build does **not** require Root or LSPosed. LSPosed is a developm
 | [Patch](https://github.com/guitar-girl-resuscitation/guitar-girl-memorial-patch) | Original client integration, memorial UI, identity isolation and verified transformation rules |
 | [Patcher](https://github.com/guitar-girl-resuscitation/guitar-girl-memorial-patcher) | CLI/web packaging, source verification, resource extraction, signing and downloads |
 
-At runtime, the patched Unity client talks to the embedded Rust server over authenticated loopback. The patching website is **not** a game server and does not need to stay online for play.
+At runtime, the patched Unity client talks to the embedded Rust server through an authenticated in-process router. The patching website is **not** a game server and does not need to stay online for play.
 
 ## What Patch does
 
 - Starts the embedded server before Unity, with a diagnostic launch screen and an explicit start button.
-- Connects game requests to its dynamic local endpoint, supplying the session capability, monotonic request sequence and device clock.
+- Dispatches game requests directly to the Rust router without a listening socket, supplying the session capability, monotonic request sequence and device clock.
 - Namespaces save-dependent client preferences by USN. Install-wide settings such as language and volume remain separate.
 - Integrates the memorial entry in game settings, localized announcements, legacy-item mail, resource grants, pass selection and save management.
 - Applies client-side formulas from the same policy as Server so previews, costs and settlement behavior agree.

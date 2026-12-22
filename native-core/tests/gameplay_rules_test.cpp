@@ -1,6 +1,5 @@
 #include "ggfm/gameplay_rules.hpp"
 #include "ggfm/client_save.hpp"
-#include "ggfm/loopback_boundary.hpp"
 #include "ggfm/il2cpp_gc_handle.hpp"
 #include <cstdio>
 
@@ -24,24 +23,6 @@ int main() {
   free_handle(stored_handle);
   if (released_handle != full_handle) return 15;
   std::puts("PASS: ARM64 GC handle high bits survive create/store/lookup/free");
-  sockaddr_in ipv4{};
-  ipv4.sin_family = AF_INET;
-  for (const char* ip : {"127.0.0.1", "127.0.0.2", "10.0.1.24", "8.8.8.8", "0.0.0.0"}) {
-    if (inet_pton(AF_INET, ip, &ipv4.sin_addr) != 1) return 9;
-    if (ggfm::IsLocalConnectAddress(reinterpret_cast<sockaddr*>(&ipv4), sizeof(ipv4)) !=
-        (std::strcmp(ip, "127.0.0.1") == 0)) return 10;
-  }
-  sockaddr_in6 ipv6{};
-  ipv6.sin6_family = AF_INET6;
-  for (const char* ip : {"::1", "::ffff:127.0.0.1", "::ffff:127.0.0.2", "::ffff:10.0.1.24",
-                         "::ffff:8.8.8.8", "::127.0.0.1", "2001:db8::1", "::"}) {
-    if (inet_pton(AF_INET6, ip, &ipv6.sin6_addr) != 1) return 11;
-    const bool expected = std::strcmp(ip, "::1") == 0 || std::strcmp(ip, "::ffff:127.0.0.1") == 0;
-    if (ggfm::IsLocalConnectAddress(reinterpret_cast<sockaddr*>(&ipv6), sizeof(ipv6)) != expected) return 12;
-  }
-  if (ggfm::IsLocalConnectAddress(nullptr, 0) ||
-      ggfm::IsLocalConnectAddress(reinterpret_cast<sockaddr*>(&ipv4), sizeof(ipv4) - 1) ||
-      ggfm::IsLocalConnectAddress(reinterpret_cast<sockaddr*>(&ipv6), sizeof(ipv6) - 1)) return 13;
   int calls = 0;
   int phase = 0;
   if (ggfm::SaveAfterLocalSuccess([&] { ++calls; return false; }, [&] { ++phase; })) return 5;
@@ -103,6 +84,6 @@ int main() {
       claims.State(1,15,3,0) != 0) return 2;
   claims.Update(2, 15, {0, 0, 0});
   if (claims.State(2,15,2,0) != 0 || claims.State(1,15,2,0) != 0) return 3;
-  std::puts("PASS: loopback boundary, save ordering, late bindings, daily deadlines, claims and USN isolation");
+  std::puts("PASS: save ordering, late bindings, daily deadlines, claims and USN isolation");
   return 0;
 }

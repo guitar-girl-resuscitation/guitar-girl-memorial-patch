@@ -59,7 +59,7 @@ final class TerminalText {
         java.util.Set<String> ceremony = new java.util.HashSet<>(java.util.Arrays.asList(
                 "link    ...... ok", "asset   ...... ok", "table   ...... ok", "server  ...... ok",
                 "save    ...... ok", "FOUND", "Welcome home, Lily!",
-                "[INFO] AIRISUTEK TRANSPORT ON / loopback ready", "[INFO] AIRISUTEK MEMORY ONLINE / master mounted",
+                "[INFO] AIRISUTEK TRANSPORT ON / local router ready", "[INFO] AIRISUTEK MEMORY ONLINE / master mounted",
                 "[SCENE] AIRISUTEK PATCH LINK ... ARMED"));
         for (String[] stage : RITUAL) {
             ceremony.add(stage[0]);

@@ -37,8 +37,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class MemorialStartupActivity extends Activity {
     private static final String TAG = "GGFM";
     // Preserve the game's original Firebase Unity lifecycle bridge. Remote
-    // Firebase behavior is still retired by the native policy and loopback
-    // network boundary; replacing this class with a bare UnityPlayerActivity
+    // Firebase behavior is still retired by the native policy and local
+    // transport; replacing this class with a bare UnityPlayerActivity
     // leaves Firebase C++ with a null Java host and crashes on Android 16.
     private static final String UNITY_ACTIVITY = "com.google.firebase.MessagingUnityPlayerActivity";
     private static final long MINIMUM_VISIBLE_MILLIS = 1_800L;
@@ -577,18 +577,8 @@ public final class MemorialStartupActivity extends Activity {
             long nowSeconds = nowMillis / 1_000L;
             int offsetMinutes = TimeZone.getDefault().getOffset(nowMillis) / 60_000;
             String capability = newCapability();
-            LoopbackProxy.configure();
-            append("network: direct route configured for embedded server (127.0.0.1)");
-            try {
-                android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
-                android.net.NetworkCapabilities net = cm.getNetworkCapabilities(cm.getActiveNetwork());
-                append("network: activeNetwork=" + (net != null) + " vpn="
-                        + (net != null && net.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN))
-                        + " systemProxy=" + (cm.getDefaultProxy() != null));
-            } catch (RuntimeException unavailable) {
-                append("network: environment unavailable (" + unavailable.getClass().getSimpleName() + ")");
-            }
-
+            updates.restrictLegacyNetworking();
+            append("transport: game RPC stays in process");
             append("server: startup requested before Unity initialization");
             Log.i(TAG, "bootstrap: starting embedded server before Unity");
             startupStage = "server.start/database/login";
@@ -604,7 +594,7 @@ public final class MemorialStartupActivity extends Activity {
             drainServerLogs();
             appendBlankLine();
             pauseMilestone("link    ...... ok");
-            pauseMilestone("[INFO] AIRISUTEK TRANSPORT ON / loopback ready");
+            pauseMilestone("[INFO] AIRISUTEK TRANSPORT ON / local router ready");
             appendBlankLine();
             pauseMilestone("asset   ...... ok");
             pauseMilestone("table   ...... ok");
@@ -614,7 +604,7 @@ public final class MemorialStartupActivity extends Activity {
             pauseMilestone("save    ...... ok");
             pauseMilestone("");
             pauseMilestone("FOUND");
-            append("server: startServer returned success; database, identity and loopback ready");
+            append("server: startServer returned success; database, identity and local router ready");
             Log.i(TAG, "bootstrap: server, database, login and USN are ready");
 
             runOnUiThread(() -> startButton.setText(words.loadingRuntime));
@@ -629,7 +619,6 @@ public final class MemorialStartupActivity extends Activity {
 
             startupStage = "admin/lifecycle";
             append("admin: initializing authenticated local client and lifecycle");
-            MemorialAdminClient.initialize(MemorialNative.endpoint(), capability);
             String passReply = MemorialAdminClient.request("GET", "/memorial/v1/star-pass", "", 0);
             if (passReply.startsWith("200\n")) {
                 org.json.JSONObject pass = new org.json.JSONObject(passReply.substring(4));
@@ -654,19 +643,17 @@ public final class MemorialStartupActivity extends Activity {
 
     private void patchRuntimeAndLaunch(long visibleSince) {
         try {
-            startupStage = "runtime.hooks.arm";
-            append("runtime: arming Unity-owned IL2CPP load observer");
-            Log.i(TAG, "bootstrap: arming Hooks for Unity-owned IL2CPP load");
-            // Unity remains the owner of libil2cpp loading. The one-shot
-            // observer installs the complete fail-closed compatibility set
-            // as soon as that library becomes available.
-            int result = MemorialNative.armRuntimeHooks(false);
+            startupStage = "runtime.unity.load";
+            append("runtime: loading Unity and IL2CPP through Unity NativeLoader");
+            MemorialNative.loadGameRuntime(getApplicationInfo().nativeLibraryDir);
+            startupStage = "runtime.hooks.install";
+            append("runtime: Unity libraries ready, verifying game methods");
+            int result = MemorialNative.installRuntimeHooks(false);
             if (result != 0) {
-                throw new IllegalStateException("runtime Hook observer result " + result);
+                throw new IllegalStateException("game Hook installation result " + result);
             }
-            append("runtime: observer armed; gameplay Hooks await Unity IL2CPP load");
-            Log.i(TAG, "bootstrap: runtime observer armed; gameplay Hooks are not installed yet");
-            appendTerminal("[SCENE] AIRISUTEK PATCH LINK ... ARMED");
+            append("runtime: gameplay Hooks ready");
+            appendTerminal("[SCENE] AIRISUTEK PATCH LINK ... READY");
             drainServerLogs();
             logPumpRunning = false;
             mainHandler.removeCallbacks(logPump);

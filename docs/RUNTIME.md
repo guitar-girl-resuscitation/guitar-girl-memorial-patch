@@ -1,24 +1,29 @@
 # Runtime patch contract
 
 The production loader is injected into the user-supplied APK and uses the
-pinned ARM64 Dobby artifact. The LSPosed loader is development-only and calls
+pinned Dobby artifact for the selected ARM ABI. The LSPosed loader is development-only and calls
 the same native hook core.
 
 Before Unity starts, the high-priority provider establishes the bootstrap
 boundary and the memorial launcher shows a localized startup log. The launcher
 generates a 256-bit process capability, starts `libggfm_server.so` with the
 application-private directory and Android `AssetManager`, begins the cold-login
-session, then freezes the active USN for the process. It explicitly loads
-`libil2cpp.so`, validates and installs every Hook, and only then opens the Unity
-activity. A failure remains visible on this screen instead of crashing into the
-game. Every original game request is redirected to the random loopback endpoint
-and receives the capability, monotonic request sequence, device Unix time and
-UTC offset headers.
+session, then freezes the active USN for the process. Unity's own NativeLoader loads Unity and
+IL2CPP on the UI thread. The bootstrap then acquires the existing handle,
+validates both method profiles for the selected ABI and installs game hooks
+before opening the Unity activity. No system connect or dlopen hook is used.
 
-The standalone loader also hooks libc `connect` before Unity loads. Internet
-socket connections are accepted only for IPv4 `127.0.0.1` or IPv6 `::1`;
-non-IP Unix-domain connections remain available to Android. A retired SDK that
-is accidentally reached therefore cannot establish an external connection.
+The Android bootstrap requires ggfm_server_start_local and ggfm_server_dispatch.
+The legacy server entry point remains available to older clients. The local
+router has no TCP listener. The loopback URL with port zero is an internal
+routing marker. The bridge passes the session capability, request sequence,
+device time and offset directly to the same Rust routes used by desktop HTTP.
+Unity reads each response via an unlinked private descriptor. Its async
+operation owns the normal completion path. Completed descriptors are reaped
+on subsequent requests and process exit. Asset validation compares APK and
+cache lengths locally. The launcher allows its configured HTTPS update origin
+through the Java proxy selector. This policy only covers clients that consult
+the selector, not arbitrary native sockets.
 
 The settings screen reuses the original four rows and common popup. Its nested
 pages cover one-item-per-mail legacy delivery, currency grants, all available
@@ -40,7 +45,7 @@ is guarded by the reviewed RVA and 16-byte prologue, so an unknown build fails
 closed instead of receiving a speculative patch.
 
 Firebase C++ also registers a Messaging initializer outside that managed path.
-After the loopback boundary is active, the bootstrap preloads the pinned
+After local transport startup, the bootstrap preloads the pinned
 original native library and replaces the shared implementation behind both
 `firebase::messaging::Initialize` overloads with a successful local result
 before Unity starts. This preserves the client's startup lifecycle without

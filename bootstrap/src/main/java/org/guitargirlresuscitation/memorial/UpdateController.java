@@ -81,6 +81,10 @@ final class UpdateController {
 
     String description() { return build.installedName + " (" + build.installedCode + ")\n" +
             (build.origin == null ? LauncherText.get(LauncherText.NO_SOURCE) : build.origin); }
+    void restrictLegacyNetworking() {
+        LegacyNetworkPolicy.install(build.origin);
+    }
+
     boolean hasSource() { return build.origin != null; }
     boolean isPromptShowing() { return promptVisible; }
     private void deliver(String message, boolean available) {

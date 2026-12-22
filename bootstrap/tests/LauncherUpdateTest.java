@@ -3,6 +3,21 @@ import java.util.Locale;
 public final class LauncherUpdateTest {
     private static void check(boolean condition) { if (!condition) throw new AssertionError(); }
     public static void main(String[] args) {
+        java.net.ProxySelector original = java.net.ProxySelector.getDefault();
+        try {
+            LegacyNetworkPolicy.install("https://patch.example");
+            java.net.ProxySelector policy = java.net.ProxySelector.getDefault();
+            check(policy.select(java.net.URI.create("https://patch.example:443/api/v1/update")) != null);
+            for (String blocked : new String[]{"http://patch.example/", "https://old.example/",
+                    "https://patch.example:8443/", "https://patch.example.other.example/"}) {
+                try {
+                    policy.select(java.net.URI.create(blocked));
+                    throw new AssertionError("Legacy network URL allowed");
+                } catch (SecurityException expected) { }
+            }
+        } finally {
+            java.net.ProxySelector.setDefault(original);
+        }
         String game=new String(new char[64]).replace('\0','a');
         check(!UpdateRules.gameChanged(800001,800009,game,game));
         check(UpdateRules.gameChanged(800001,800009,game,game.replace('a','b')));
