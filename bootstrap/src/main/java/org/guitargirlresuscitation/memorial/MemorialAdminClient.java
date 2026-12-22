@@ -12,6 +12,9 @@ final class MemorialAdminClient {
     static boolean execute(long generation, int action, long sequence) {
         return MemorialPanel.execute(generation, action, sequence);
     }
+    static void exitToLauncher(String balances, boolean queued) {
+        MemorialPanel.exitToLauncher(balances,queued);
+    }
     static void dismissPage() { MemorialPanel.settingsClosed(); }
     /** Identity comes from the active SQLite slot, never from an old PlayerPrefs key. */
     static String localMemberId(long expectedUsn) {

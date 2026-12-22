@@ -12,6 +12,7 @@
 #include "ggfm/memorial_ui.hpp"
 #include "ggfm/gameplay_compat.hpp"
 #include "ggfm/admin_bridge.hpp"
+#include "ggfm/client_save.hpp"
 #include "ggfm/offline_sdk.hpp"
 #include "ggfm/popup_completion.hpp"
 #include "ggfm/large_number_display.hpp"
@@ -835,6 +836,16 @@ void GoToEventIntroWithMemorialNotice(void* instance, const void* method) {
   }
 }
 
+void (*original_quit)(const void*) = nullptr;
+void ConfirmExit(const void* method) {
+  // The back dialog uses a managed delegate. Direct callers (download,
+  // maintenance, account screens) pass null and retain their own exit path.
+  __android_log_print(ANDROID_LOG_INFO, "GGFM", "diag quit delegate=%d", method != nullptr);
+  if (!method) { original_quit(method); return; }
+  auto before = AdminRequest("GET", "/memorial/v1/balances");
+  ExitToLauncher(before.body, before.ok() && QueuePanelSave());
+}
+
 using SetSceneStep = void (*)(std::int32_t, Il2CppString*, const void*);
 SetSceneStep original_scene_step = nullptr;
 
@@ -859,6 +870,8 @@ HookBinding Resolve(const std::string_view name) {
   if (name == "lily.RegisterLocalPush") return {reinterpret_cast<void*>(RegisterLily), nullptr};
   if (name == "lily.CancelLocalPush") return {reinterpret_cast<void*>(CancelLily), nullptr};
   if (name == "lily.CancelAll") return {reinterpret_cast<void*>(CancelAllLily), nullptr};
+  if (name == "ui.exit.confirm")
+    return {reinterpret_cast<void*>(ConfirmExit), reinterpret_cast<void**>(&original_quit)};
   if (name == "ui.sceneStep")
     return {reinterpret_cast<void*>(RecordSceneStep), reinterpret_cast<void**>(&original_scene_step)};
   if (name == "ui.label.processText")

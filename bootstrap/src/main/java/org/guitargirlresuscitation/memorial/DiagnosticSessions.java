@@ -92,6 +92,14 @@ final class DiagnosticSessions {
         return nativeLines.append(events(active)).toString();
     }
 
+    // Never include an older run when the launcher failed before Start.
+    static String crashSession(String history, String id) {
+        String header = "=== Session " + id + " ===";
+        if (id.isEmpty() || !history.startsWith(header + "\n")) return "";
+        int next = history.indexOf("\n=== ", header.length());
+        return next < 0 ? history : history.substring(0, next);
+    }
+
     synchronized String history(String legacy) throws IOException {
         StringBuilder report = new StringBuilder();
         int count = 0;

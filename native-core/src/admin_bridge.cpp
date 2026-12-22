@@ -12,6 +12,7 @@ jclass client_class = nullptr;
 jmethodID request_method = nullptr;
 jmethodID lily_method = nullptr;
 jmethodID journal_method = nullptr;
+jmethodID exit_method = nullptr;
 jmethodID page_method = nullptr;
 jmethodID action_method = nullptr;
 jmethodID dismiss_method = nullptr;
@@ -45,11 +46,12 @@ bool InitializeAdminBridge(JavaVM* vm, JNIEnv* env) {
   if (!journal_method) env->ExceptionClear();
   lily_method = env->GetStaticMethodID(client_class, "lilyMessage", "(IJLjava/lang/String;)V");
   if (!lily_method) env->ExceptionClear();
+  exit_method = env->GetStaticMethodID(client_class, "exitToLauncher", "(Ljava/lang/String;Z)V");
   page_method = env->GetStaticMethodID(client_class, "showPage", "(Ljava/lang/String;J)V");
   action_method = env->GetStaticMethodID(client_class, "execute", "(JIJ)Z");
   dismiss_method = env->GetStaticMethodID(client_class, "dismissPage", "()V");
   identity_method = env->GetStaticMethodID(client_class, "localMemberId", "(J)Ljava/lang/String;");
-  if (!request_method || !page_method || !action_method || !dismiss_method || !identity_method) {
+  if (!exit_method || !request_method || !page_method || !action_method || !dismiss_method || !identity_method) {
     env->ExceptionClear();
     env->DeleteGlobalRef(client_class);
     client_class = nullptr;
@@ -93,6 +95,13 @@ void RecordGameplayEvent(const char* message) {
   WithPanelEnvironment([&](JNIEnv* env) {
     if (journal_method)
       env->CallStaticVoidMethod(client_class, journal_method, env->NewStringUTF(message));
+  });
+}
+
+void ExitToLauncher(const std::string& wallet, bool queued) {
+  WithPanelEnvironment([&](JNIEnv* env) {
+    env->CallStaticVoidMethod(client_class, exit_method, env->NewStringUTF(wallet.c_str()),
+                              queued ? JNI_TRUE : JNI_FALSE);
   });
 }
 

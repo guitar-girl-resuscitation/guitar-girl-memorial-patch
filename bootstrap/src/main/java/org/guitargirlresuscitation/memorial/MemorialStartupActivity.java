@@ -78,6 +78,8 @@ public class MemorialStartupActivity extends Activity {
     private boolean diagnosticDrainFailed;
     private long lastHeartbeat;
     private static final int EXPORT_DIAGNOSTICS = 9042;
+    private static final int EXPORT_CRASH = 9043;
+    private String crashReport = "";
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -96,9 +98,17 @@ public class MemorialStartupActivity extends Activity {
         previousReport = getSharedPreferences("ggfm_diagnostics", MODE_PRIVATE).getString("last_report", "");
         previousReport = RuntimeJournal.history(this, previousReport);
         String lastCrash = getSharedPreferences("ggfm_diagnostics", MODE_PRIVATE).getString("fatal_java", "");
-        if (!lastCrash.isEmpty()) {
-            previousReport += "\n" + lastCrash;
+        String session = getSharedPreferences("ggfm_diagnostics", MODE_PRIVATE).getString("last_session", "");
+        String evidence = CrashNotice.take(this,lastCrash);
+        if (!evidence.isEmpty()) {
+            String latest = DiagnosticSessions.crashSession(previousReport,session);
+            crashReport = TerminalText.diagnosticReport(evidence + "\nAndroid SDK " + Build.VERSION.SDK_INT
+                    + " · " + Build.MANUFACTURER + " " + Build.MODEL + " · " + (android.os.Process.is64Bit()?"64":"32")
+                    + " bit\n" + latest);
+            previousReport += "\n" + evidence;
         }
+        if (getLastNonConfigurationInstance() instanceof String)
+            crashReport = (String) getLastNonConfigurationInstance();
         View launcher = buildView();
         boolean returning = this instanceof MemorialRestartActivity.Return;
         if (returning) {
@@ -133,12 +143,46 @@ public class MemorialStartupActivity extends Activity {
             } catch (Exception failure) { appendTerminal("[WARN] previous-process: " + startupFailureDetails(failure)); }
         }
         startButton.setOnClickListener(view -> startBootstrap());
+        if (!crashReport.isEmpty() && (state == null || state.getBoolean("showCrash"))) {
+            showCrashNotice(false);
+            return;
+        }
         if (returning) { mainHandler.post(this::startBootstrap); return; }
         updates.reportUpgrade();
         if (state == null && !getSharedPreferences("ggfm_startup_options", MODE_PRIVATE).getBoolean("hide_community", false))
             community(true);
         else automaticCheck();
         // Request document access only after an explicit Import/Export action.
+    }
+
+    @Override public Object onRetainNonConfigurationInstance() { return crashReport; }
+
+    private boolean crashPromptVisible;
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("showCrash",crashPromptVisible);
+    }
+
+    private void showCrashNotice(boolean saved) {
+        if (isFinishing() || isDestroyed()) return;
+        String[] copy = CrashNotice.words();
+        android.app.AlertDialog.Builder dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle(saved ? DiagnosticText.get(3) : copy[0])
+                .setMessage(saved ? copy[3] : copy[1])
+                .setNegativeButton(android.R.string.cancel,null)
+                .setNeutralButton("Discord",(d,w) -> UpdateController.openLink(this,
+                        "https://ggm-patcher.xuetao.host/discord"));
+        if (!saved) dialog.setPositiveButton(copy[2], (d,w) -> {
+            try {
+                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE)
+                    .putExtra(Intent.EXTRA_TITLE,"ggfm-crash-"+System.currentTimeMillis()+".zip"),EXPORT_CRASH);
+            } catch (RuntimeException failure) {
+                appendTerminal("[ERROR] diagnostics.document-picker: "+startupFailureDetails(failure));
+            }
+        });
+        crashPromptVisible = !saved;
+        dialog.setOnDismissListener(d -> crashPromptVisible = false).show();
     }
 
     private void automaticCheck() {
@@ -202,6 +246,28 @@ public class MemorialStartupActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == EXPORT_CRASH) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null && !crashReport.isEmpty()) {
+                android.net.Uri destination=data.getData();
+                final String report=crashReport;
+                new Thread(()->{
+                    try {
+                        try (java.io.OutputStream stream=getContentResolver().openOutputStream(destination,"wt")) {
+                            if(stream==null)throw new java.io.IOException("no output stream");
+                            try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(stream)){
+                                zip.putNextEntry(new java.util.zip.ZipEntry("diagnostics.txt"));
+                                zip.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                                zip.closeEntry();
+                            }
+                        }
+                        runOnUiThread(()->showCrashNotice(true));
+                    } catch(Exception failure){
+                        runOnUiThread(()->appendTerminal("[ERROR] diagnostics.export: "+startupFailureDetails(failure)));
+                    }
+                },"ggfm-crash-export").start();
+            }
+            return;
+        }
         if (requestCode == EXPORT_DIAGNOSTICS) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 final android.net.Uri destination = data.getData();
@@ -544,6 +610,9 @@ public class MemorialStartupActivity extends Activity {
         }
         updates.reportStart();
         RuntimeJournal.start(visibleLog.toString());
+        String diagnosticPath = RuntimeJournal.startupPath();
+        if (!diagnosticPath.isEmpty()) getSharedPreferences("ggfm_diagnostics", MODE_PRIVATE).edit()
+                .putString("last_session", new java.io.File(diagnosticPath).getParentFile().getName()).apply();
         StringBuilder splits = new StringBuilder();
         if (getApplicationInfo().splitSourceDirs != null)
             for (String path : getApplicationInfo().splitSourceDirs)

@@ -20,6 +20,14 @@ class Run {
     public static void main(String[] args) throws Exception {
         DiagnosticSessions journal = new DiagnosticSessions(new File(args[0]));
         if (args.length == 1) {
+            String history = journal.history("old startup");
+            String report = DiagnosticSessions.crashSession(history, "7");
+            if (!report.contains("music.unlock id=7") || report.contains("boot-6")
+                    || report.contains("old startup")
+                    || !DiagnosticSessions.crashSession(history, "").isEmpty()
+                    || !DiagnosticSessions.crashSession(history, "6").isEmpty()
+                    || DiagnosticSessions.crashSession("=== Session 7 ===\\nboot-7\\n=== Legacy startup ===\\nold", "7").contains("old"))
+                throw new AssertionError("incorrect crash session");
             System.out.print(journal.history(""));
             return;
         }

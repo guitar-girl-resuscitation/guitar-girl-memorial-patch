@@ -13,7 +13,8 @@ public final class MemorialRestartActivity extends Activity {
     private IBinder owner;
     private final IBinder.DeathRecipient death=()->main.post(()->{gone=true;resumeGame();});
 
-    static void begin(Activity game){
+    static void begin(Activity game){ begin(game,true); }
+    static void begin(Activity game,boolean autoStart){
         Intent intent=new Intent(game,MemorialRestartActivity.class);
         Messenger ready=new Messenger(new Handler(Looper.getMainLooper(),message->{
             if(message.what==1 && game==MemorialLifecycle.gameActivity() && !game.isFinishing()){
@@ -24,6 +25,7 @@ public final class MemorialRestartActivity extends Activity {
             return true;
         }));
         intent.putExtra("ready",ready);
+        intent.putExtra("autoStart",autoStart);
         game.startActivity(intent);
     }
 
@@ -54,7 +56,8 @@ public final class MemorialRestartActivity extends Activity {
     private void resumeGame(){
         if(!gone||!resumed||launched||isFinishing())return;
         launched=true;
-        startActivity(new Intent(this,Return.class));
+        startActivity(new Intent(this,getIntent().getBooleanExtra("autoStart",false)
+                ? Return.class : MemorialStartupActivity.class));
         finish();
     }
     @Override protected void onResume(){super.onResume();resumed=true;resumeGame();}

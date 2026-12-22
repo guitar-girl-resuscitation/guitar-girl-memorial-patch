@@ -330,7 +330,12 @@ final class MemorialPanel {
         LinearLayout group=null;
         for(int i=0;i<(mode==2?2:6);i++){
             int id=COINS[i];
-            if(i%3==0){group=box(true);group.setBaselineAligned(false);rows.addView(group);}
+            if(i%3==0){
+                group=box(true);
+                group.setBaselineAligned(false);
+                group.setPadding(0,dp(7),0,0);
+                rows.addView(group);
+            }
             TextView v=key(money.names[id],()->{coin=id;draw(false);});
             v.setTextColor(id==coin?ROSE:INK);
             Bitmap icon=icons.get(CurrencyText.KEYS[id]);
@@ -339,7 +344,7 @@ final class MemorialPanel {
                 img.setBounds(0,0,dp(35),dp(35));v.setCompoundDrawables(null,img,null,null);
             }
             surface(v,id==coin?PINK:WHITE,id==coin?ROSE:RULE);v.setSelected(id==coin);pad(v,2,9);
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMargins(dp(3),dp(7),dp(3),0);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMargins(dp(3),0,dp(3),0);
             group.addView(v,lp);
         }
         String key=CurrencyText.KEYS[coin];boolean remove=mode==2, mult=CurrencyText.isMultiplier(key);
@@ -543,13 +548,49 @@ final class MemorialPanel {
     private void failedSave(){
         main.post(()->{if(current==this){busy=false;status.setText(t("saveFail"));}});
     }
+    private static final java.util.concurrent.atomic.AtomicBoolean exiting=new java.util.concurrent.atomic.AtomicBoolean();
+
+    static void exitToLauncher(String balances,boolean queued){
+        Activity owner=MemorialLifecycle.gameActivity();
+        if(owner==null || !exiting.compareAndSet(false,true))return;
+        reader.execute(()->{
+            boolean ok=false;
+            try {
+                if(queued)ok=awaitSave(new JSONObject(balances).getLong("saveRevision"),owner,true);
+            } catch(Exception failure){logTrace("exit save error "+failure.getClass().getSimpleName());}
+            boolean saved=ok;
+            main.post(()->{
+                if(owner==MemorialLifecycle.gameActivity()&&!owner.isFinishing()&&!owner.isDestroyed()){
+                    if(saved)try{MemorialRestartActivity.begin(owner,false);return;}
+                    catch(RuntimeException error){logTrace("launcher handoff failed");}
+                    Toast.makeText(owner,saveFailure(owner),Toast.LENGTH_LONG).show();
+                }
+                exiting.set(false);
+            });
+        });
+    }
+
+    private static String saveFailure(Activity a){
+        Locale loc=a.getResources().getConfiguration().getLocales().get(0);
+        String language=loc.getLanguage();
+        if("zh".equals(language))language="Hant".equals(loc.getScript())?"zh-Hant":"zh-Hans";
+        try{return new JSONObject(PanelStrings.get(language)).getString("saveFail");}
+        catch(JSONException error){return "Save not confirmed. Please retry.";}
+    }
+
+    private static boolean awaitSave(long before,Activity owner,boolean checkpoint)throws Exception {
+        for(int i=0;i<50 && owner==MemorialLifecycle.gameActivity();i++){
+            Thread.sleep(100);
+            if(new JSONObject(read("balances")).getLong("saveRevision")>before)
+                return !checkpoint || MemorialNative.prepareShutdown()==0;
+        }
+        return false;
+    }
+
     private void waitForSave(Job j){
         try{
             long before=Long.parseLong(j.json);
-            for(int i=0;i<50&&current==this;i++){
-                Thread.sleep(100);
-                if(new JSONObject(read("balances")).getLong("saveRevision")<=before)continue;
-                if(j.afterSave==null && MemorialNative.prepareShutdown()!=0)break;
+            if(current==this && awaitSave(before,a,j.afterSave==null)){
                 main.post(()->{
                     if(current!=this)return;
                     busy=false;

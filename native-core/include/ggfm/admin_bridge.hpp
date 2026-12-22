@@ -20,6 +20,7 @@ struct AdminResponse {
 bool InitializeAdminBridge(JavaVM* vm, JNIEnv* env);
 void ScheduleLilyMessage(std::int32_t id, std::int64_t delay_ms, std::u16string_view json);
 void RecordGameplayEvent(const char* message);
+void ExitToLauncher(const std::string& wallet, bool queued);
 void ShowMemorialPage(std::string_view locale, std::uint32_t generation);
 bool ExecutePanelAction(std::uint32_t generation, int action, bool ready);
 void DismissMemorialPage();
