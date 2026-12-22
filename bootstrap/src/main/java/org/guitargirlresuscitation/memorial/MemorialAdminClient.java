@@ -11,8 +11,9 @@ import org.json.JSONObject;
 /** Package-private loopback transport used by the in-game NGUI memorial menu. */
 final class MemorialAdminClient {
     static void recordGameplayEvent(String message) { RuntimeJournal.event(message); }
-    static void showPage(String title, String[] labels, String close, String supportLocale) {
-        MemorialPanel.show(title, labels, close, supportLocale);
+    static void showPage(String title, String[] labels, String close, String supportLocale, long generation) {
+        if (supportLocale != null) labels = CurrencyText.forLocale(supportLocale).rootRows(labels);
+        MemorialPanel.show(title, labels, close, supportLocale, generation);
     }
     static void showMessage(String title, String body, String close) {
         MemorialPanel.message(title, body, close);
@@ -21,10 +22,13 @@ final class MemorialAdminClient {
                          String back, String close, long generation) {
         MemorialPanel.showList(title, labels, enabled, back, close, generation);
     }
-    static void dismissPage() { MemorialPanel.dismiss(); }
-    static void showCurrencyList(String locale, long generation) {
+    static void dismissPage() { MemorialPanel.settingsClosed(); }
+    static void showCurrencyList(String locale, long generation, boolean removal) {
         CurrencyText text = CurrencyText.forLocale(locale);
-        MemorialPanel.showList(text.title, text.names, new boolean[]{true,true,true,true,true,true},
+        String[] labels = text.page(removal);
+        boolean[] enabled = new boolean[labels.length];
+        java.util.Arrays.fill(enabled, true);
+        MemorialPanel.showList(removal ? text.removalTitle : text.title, labels, enabled,
                 text.back, text.close, generation);
     }
     static void showCurrencyInput(String currency, String locale, long generation) {

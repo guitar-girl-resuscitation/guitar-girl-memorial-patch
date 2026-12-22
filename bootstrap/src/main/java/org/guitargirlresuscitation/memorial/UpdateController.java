@@ -106,7 +106,20 @@ final class UpdateController {
     }
     static void openLink(Activity activity, String url) {
         try { activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
-        catch (android.content.ActivityNotFoundException ignored) { }
+        catch (android.content.ActivityNotFoundException | SecurityException error) {
+            RuntimeJournal.event("external link unavailable: " + error.getClass().getSimpleName());
+            showLink(activity, url);
+        }
+    }
+    static void showLink(Activity activity, String url) {
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        android.widget.TextView link = new android.widget.TextView(activity);
+        link.setText(url);
+        link.setTextIsSelectable(true);
+        int pad = Math.round(20 * activity.getResources().getDisplayMetrics().density);
+        link.setPadding(pad,pad,pad,pad);
+        new android.app.AlertDialog.Builder(activity).setView(link)
+                .setPositiveButton(android.R.string.ok, null).show();
     }
     // Store the last observed build locally, including when reporting is off.
     // On the first migration Android's install timestamps distinguish a new install.

@@ -18,6 +18,12 @@ final class LilySchedule {
                 || id == 4000 || id == 4001 || id == 4002 || id == 5000;
     }
 
+    // Only the two active skill reminders are time sensitive. Social messages
+    // and daily greetings can wait until the device wakes for another reason.
+    static boolean wakeDevice(int id) {
+        return id == 4000 || id == 4002;
+    }
+
     static String language(Locale locale) {
         String code = locale.getLanguage().toUpperCase(Locale.ROOT);
         if ("ZH".equals(code))

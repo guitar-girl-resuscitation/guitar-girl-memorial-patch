@@ -41,6 +41,9 @@ public final class LauncherUpdateTest {
         check(LilySchedule.language(Locale.forLanguageTag("zh-CN")).equals("ZH_CHS"));
         check(LilySchedule.language(Locale.forLanguageTag("fr")).equals("EN"));
         check(LilySchedule.allowed(3030) && LilySchedule.allowed(5000) && !LilySchedule.allowed(3005));
+        for (int id : new int[]{3000,3001,3002,3003,3004,3010,3020,3030,4001,5000})
+            check(LilySchedule.allowed(id) && !LilySchedule.wakeDevice(id));
+        check(LilySchedule.wakeDevice(4000) && LilySchedule.wakeDevice(4002));
         for (String zone : new String[]{"America/Chicago","Asia/Tokyo","Australia/Brisbane"}) {
             java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone));
             java.util.Calendar c = java.util.Calendar.getInstance();

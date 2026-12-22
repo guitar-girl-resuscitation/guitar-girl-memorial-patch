@@ -195,6 +195,7 @@ struct MenuState {
   std::size_t index = 0;
   std::vector<LegacyItem> legacy;
   std::vector<std::string> currencies;
+  bool removing = false;
   std::vector<int> seasons;
   std::vector<SaveSlot> saves;
   std::string selected_currency;
@@ -464,7 +465,9 @@ void Render(std::array<std::string, 4> labels,
             const std::array<Action, 4> actions) {
   menu.actions = actions;
   const auto& text = Text(menu.manager);
-  ShowMemorialPage(text.menu, labels, text.close, menu.page == Page::Root ? text.locale : std::string_view{});
+  const bool root = menu.page == Page::Root;
+  ShowMemorialPage(text.menu, labels, text.close, root ? text.locale : std::string_view{},
+                   root ? legacy_selection.Publish() : 0);
 }
 
 void ShowRoot() {
@@ -656,13 +659,12 @@ void ShowLegacyList() {
 
 void ShowCurrencyList() {
   const auto& text = Text(menu.manager);
-  if (menu.currencies.empty()) {
-    menu.currencies = {"ch1_like", "ch2_like", "ch2_note", "candy", "chocolate", "fans"};
-  }
+  if (menu.removing) menu.currencies = {"remove_candy", "remove_chocolate"};
+  else menu.currencies = {"ch1_like", "ch2_like", "ch2_note", "candy", "chocolate", "fans"};
   currency_amount.Publish();
   menu.page = Page::CurrencyList;
   menu.actions = {Action::BackRoot, Action::None, Action::Select, Action::None};
-  ShowMemorialCurrencyList(text.locale, legacy_selection.Publish());
+  ShowMemorialCurrencyList(text.locale, legacy_selection.Publish(), menu.removing);
 }
 
 void ShowAmountList() {
@@ -848,7 +850,58 @@ void DeleteCurrentSave() {
   ShowSaveList(true);
 }
 
+struct BalanceRefresh {
+  void* data;
+  const void* download;
+  void Apply() const {
+    int partition = 2; // user_info, via the stock response handler
+    void* args[] = {&partition, nullptr, nullptr};
+    Invoke(download, data, args);
+  }
+};
+
+BalanceRefresh ResolveBalanceRefresh(void* sgt) {
+  void* klass = FindClass("", "DataManagerSGT");
+  void* data = sgt ? Invoke(class_get_method(sgt, "get_Data", 0), nullptr, nullptr) : nullptr;
+  const void* download = nullptr;
+  if (klass && next_method && method_name && param_count && method_param && type_kind) {
+    void* it = nullptr;
+    while (const void* method = next_method(klass, &it)) {
+      // DownloadSaveData has two three-argument overloads; only the enum
+      // overload accepts a partition number (IL2CPP_TYPE_VALUETYPE = 0x11).
+      if (std::string_view(method_name(method)) == "DownloadSaveData" && param_count(method) == 3
+          && type_kind(method_param(method, 0)) == 0x11) { download = method; break; }
+    }
+  }
+  return {data, download};
+}
+
+void RemoveAmount(const std::string_view amount) {
+  const auto& text = Text(menu.manager);
+  const auto refresh = ResolveBalanceRefresh(FindClass("", "SGT"));
+  const bool candy = menu.selected_currency == "remove_candy";
+  if (!refresh.data || !refresh.download || (!candy && menu.selected_currency != "remove_chocolate")) {
+    ShowCurrencyList();
+    Popup(text.currency, text.error);
+    return;
+  }
+  const auto body = std::string("{\"amount\":\"") + std::string(amount) + "\"}";
+  const auto result = AdminRequest("POST", candy ? "/memorial/v1/currency/candy/remove" :
+                                                  "/memorial/v1/currency/chocolate/remove", body);
+  ShowCurrencyList();
+  if (!result.ok()) {
+    Popup(text.currency, result.status == 422 ? text.insufficient : text.error);
+    return;
+  }
+  refresh.Apply();
+  Popup(text.currency, text.sent);
+}
+
 void SendAmount(const std::string_view amount) {
+  if (menu.selected_currency == "remove_candy" || menu.selected_currency == "remove_chocolate") {
+    RemoveAmount(amount);
+    return;
+  }
   const auto& text = Text(menu.manager);
   const auto body = std::string("{\"amount\":\"") + std::string(amount) + "\"}";
   const auto response = AdminRequest("POST", "/memorial/v1/currency/" +
@@ -870,25 +923,14 @@ void CloseSettings() {
 void Exchange(bool spend_candy) {
   const auto& text = Text(menu.manager);
   void* sgt = FindClass("", "SGT");
-  void* klass = FindClass("", "DataManagerSGT");
-  void* data = sgt ? Invoke(class_get_method(sgt, "get_Data", 0), nullptr, nullptr) : nullptr;
-  const void* download = nullptr;
-  if (klass && next_method && method_name && param_count && method_param && type_kind) {
-    void* it = nullptr;
-    while (const void* method = next_method(klass, &it)) {
-      // DownloadSaveData has two three-argument overloads; only the enum
-      // overload accepts a partition number (IL2CPP_TYPE_VALUETYPE = 0x11).
-      if (std::string_view(method_name(method)) == "DownloadSaveData" && param_count(method) == 3
-          && type_kind(method_param(method, 0)) == 0x11) { download = method; break; }
-    }
-  }
+  const auto refresh = ResolveBalanceRefresh(sgt);
   void* quest_class = FindClass("", "GgFollowerQuestManagerSGT");
   void* quest = sgt ? Invoke(class_get_method(sgt, "get_FollowerQuestManager", 0), nullptr, nullptr) : nullptr;
   // Stock SpendCandyCount takes a double; SpendChochoCount takes an int.
   // Both handlers filter by the active condition before raising its progress event.
   const auto* spent = quest_class ? class_get_method(quest_class, spend_candy ?
       "뀆뀌뀏뀆뀂뀆뀋뀎뀇뀇뀇" : "뀌뀌뀆뀆뀌뀊뀉뀋뀉뀐뀌", 1) : nullptr;
-  if (!data || !download || !quest || !spent) { Popup(text.assist, text.error); return; }
+  if (!refresh.data || !refresh.download || !quest || !spent) { Popup(text.assist, text.error); return; }
   const auto result = AdminRequest("POST", spend_candy ? "/memorial/v1/exchange/candy" :
                                                         "/memorial/v1/exchange/chocolate");
   if (!result.ok()) { Popup(text.assist, result.status == 422 ? text.insufficient : text.error); return; }
@@ -896,9 +938,7 @@ void Exchange(bool spend_candy) {
   int chocolate_spent = 50;
   void* event_args[] = {spend_candy ? static_cast<void*>(&candy_spent) : static_cast<void*>(&chocolate_spent)};
   Invoke(spent, quest, event_args);
-  int partition = 2; // user_info: refresh balances through the stock response handler
-  void* args[] = {&partition, nullptr, nullptr};
-  Invoke(download, data, args);
+  refresh.Apply();
   Popup(text.assist, text.sent);
 }
 
@@ -988,8 +1028,8 @@ void MailboxStartHook(void* manager, const void* method) {
 void DisableHook(void* manager, const void* method) {
   legacy_selection.Publish();
   currency_amount.Publish();
-  DismissMemorialPage();
   original_disable(manager, method);
+  DismissMemorialPage();
   // Match the tested loader: the mailbox caches its list, so an admin mail
   // must trigger the stock getPostTime chain when Settings closes. This runs
   // on Unity's thread. A weak handle avoids retaining a destroyed scene.
@@ -1042,6 +1082,16 @@ void HelpHook(void* manager, const void* method) {
     return;
   }
   if (const auto selected = legacy_selection.Consume()) {
+    // The root uses the same generation-checked queue as item lists so its
+    // fifth entry does not need another stock Unity event or ABI hook.
+    if (menu.page == Page::Root) {
+      if (menu.manager != manager || !legacy_selection.Current(*selected) || selected->index >= 5) return;
+      legacy_selection.Publish();
+      menu.removing = selected->index == 3;
+      constexpr int rows[] = {0, 1, 2, 2, 3};
+      Dispatch(rows[selected->index]);
+      return;
+    }
     const bool valid_item = (menu.page == Page::LegacyList && selected->index < menu.legacy.size()) ||
                            (menu.page == Page::CurrencyList && selected->index < menu.currencies.size()) ||
                            (menu.page == Page::PassList && selected->index < menu.seasons.size());

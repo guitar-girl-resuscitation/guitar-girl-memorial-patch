@@ -23,6 +23,8 @@ import android.text.InputType;
 final class MemorialPanel {
     private static Dialog panel;
     private static AlertDialog inputDialog;
+    private static AlertDialog confirmation;
+    private static Runnable pendingHelp;
     private static Activity owner;
     private static final String[] ACTIONS = {
         "OnUIEventLogin_GooglePlay", "OnUIEventRestoreProducts",
@@ -52,8 +54,8 @@ final class MemorialPanel {
         return drawable;
     }
 
-    static void show(String title, String[] labels, String close, String supportLocale) {
-        render(title, labels, close, null, null, 0, supportLocale);
+    static void show(String title, String[] labels, String close, String supportLocale, long generation) {
+        render(title, labels, close, null, null, generation, supportLocale);
     }
 
     static void showList(String title, String[] labels, boolean[] enabled,
@@ -102,16 +104,16 @@ final class MemorialPanel {
             ScrollView scroll = new ScrollView(activity);
             LinearLayout rows = new LinearLayout(activity);
             rows.setOrientation(LinearLayout.VERTICAL);
-            for (int i = 0; i < labels.length && (enabled != null || i < ACTIONS.length); ++i) {
+            for (int i = 0; i < labels.length && (generation > 0 || i < ACTIONS.length); ++i) {
                 // The independent panel already has one persistent close button.
                 if (labels[i].equals(close)) continue;
                 final int index = i;
-                final String method = enabled == null ? ACTIONS[i] : ACTIONS[2];
+                final String method = generation > 0 ? ACTIONS[2] : ACTIONS[i];
                 Button button = button(activity, labels[i]);
                 button.setEnabled(enabled == null || enabled[i]);
                 button.setAlpha(enabled == null || enabled[i] ? 1.0f : 0.5f);
                 button.setOnClickListener(view -> {
-                    if (enabled != null && !MemorialNative.queueLegacySelection(generation, index)) return;
+                    if (generation > 0 && !MemorialNative.queueLegacySelection(generation, index)) return;
                     // Block duplicate submissions while Unity is handling this action.
                     for (int j = 0; j < rows.getChildCount(); ++j) rows.getChildAt(j).setEnabled(false);
                     game(method);
@@ -129,7 +131,39 @@ final class MemorialPanel {
                 if (url != null) {
                     Button support = button(activity, LauncherText.get(LauncherText.SUPPORT,
                             java.util.Locale.forLanguageTag(supportLocale)));
-                    support.setOnClickListener(view -> UpdateController.openLink(activity, url));
+                    support.setOnClickListener(view -> {
+                        if (pendingHelp != null || owner != activity) return;
+                        view.setEnabled(false);
+                        // Let Unity regain focus and close Settings before Android
+                        // pauses it for the browser. Never wait on either thread.
+                        dismiss();
+                        Runnable open = new Runnable() {
+                            @Override public void run() {
+                                if (pendingHelp != this) return;
+                                if (activity != MemorialLifecycle.gameActivity() || activity.isFinishing()
+                                        || activity.isDestroyed() || panel != null) { pendingHelp = null; return; }
+                                if (!activity.hasWindowFocus()) {
+                                    // Dialog removal and the Unity callback can finish in either order.
+                                    activity.getWindow().getDecorView().postDelayed(this, 50);
+                                    return;
+                                }
+                                pendingHelp = null;
+                                RuntimeJournal.event("support: opening browser after settings closed");
+                                UpdateController.openLink(activity, url);
+                            }
+                        };
+                        pendingHelp = open;
+                        RuntimeJournal.event("support: requesting settings close");
+                        game("OnUIEventClose");
+                        activity.getWindow().getDecorView().postDelayed(() -> {
+                            if (pendingHelp != open) return;
+                            pendingHelp = null;
+                            RuntimeJournal.event("support: settings close or window focus timed out");
+                            if (activity == MemorialLifecycle.gameActivity() && activity.hasWindowFocus()
+                                    && !activity.isFinishing() && !activity.isDestroyed())
+                                UpdateController.showLink(activity, url);
+                        }, 3000);
+                    });
                     rows.addView(support, new LinearLayout.LayoutParams(-1, -2));
                 }
             }
@@ -183,13 +217,14 @@ final class MemorialPanel {
             int pad = dp(activity, 20);
             content.setPadding(pad, pad, pad, pad);
             TextView description = new TextView(activity);
-            description.setText(CurrencyText.isMultiplier(currency)
+            boolean removal = CurrencyText.isRemoval(currency);
+            description.setText(removal ? text.warning : CurrencyText.isMultiplier(currency)
                     ? text.multiplier + "\n0 < × ≤ 1,000,000" : text.count);
             content.addView(description);
             content.addView(input);
             AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setTitle(text.names[index]).setView(content)
-                .setPositiveButton(text.send, null)
+                .setPositiveButton(removal ? text.remove : text.send, null)
                 .setNegativeButton(text.back, (ignored, which) -> game(ACTIONS[0]))
                 .create();
             inputDialog = dialog;
@@ -199,10 +234,23 @@ final class MemorialPanel {
             dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
                 String amount = input.getText().toString().trim();
                 if (!CurrencyText.validSyntax(currency, amount)) { input.setError(text.invalid); return; }
-                if (!MemorialNative.queueCurrencyAmount(generation, amount)) { input.setError(text.invalid); return; }
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
-                dialog.dismiss();
-                game(ACTIONS[2]);
+                Runnable submit = () -> {
+                    if (dialog != inputDialog || !dialog.isShowing()) return;
+                    if (!MemorialNative.queueCurrencyAmount(generation, amount)) { input.setError(text.invalid); return; }
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+                    dialog.dismiss();
+                    game(ACTIONS[2]);
+                };
+                if (!removal) { submit.run(); return; }
+                if (confirmation != null) return;
+                AlertDialog confirm = new AlertDialog.Builder(activity)
+                    .setTitle(text.names[index] + " × " + Long.parseLong(amount))
+                    .setMessage(text.warning)
+                    .setNegativeButton(text.back, null)
+                    .setPositiveButton(text.remove, (d, which) -> submit.run()).create();
+                confirmation = confirm;
+                confirm.setOnDismissListener(d -> { if (confirmation == confirm) confirmation = null; });
+                confirm.show();
             }));
             dialog.show();
         });
@@ -215,9 +263,25 @@ final class MemorialPanel {
             .setTitle(title).setMessage(body).setPositiveButton(close, null).show());
     }
 
+    static void settingsClosed() {
+        Activity activity = MemorialLifecycle.gameActivity();
+        if (activity == null) return;
+        activity.runOnUiThread(() -> {
+            Runnable open = pendingHelp;
+            dismiss();
+            if (open != null && activity == MemorialLifecycle.gameActivity()) {
+                RuntimeJournal.event("support: settings closed");
+                pendingHelp = open;
+                activity.getWindow().getDecorView().postOnAnimation(open);
+            }
+        });
+    }
+
     static void dismiss() {
         Activity activity = MemorialLifecycle.gameActivity();
         if (activity != null) activity.runOnUiThread(() -> {
+            pendingHelp = null;
+            if (confirmation != null) { confirmation.dismiss(); confirmation = null; }
             if (inputDialog != null) { inputDialog.dismiss(); inputDialog = null; }
             if (panel != null) { panel.dismiss(); panel = null; owner = null; }
         });

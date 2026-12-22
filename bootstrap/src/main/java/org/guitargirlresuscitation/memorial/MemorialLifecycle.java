@@ -27,6 +27,9 @@ final class MemorialLifecycle implements Application.ActivityLifecycleCallbacks 
     }
 
     @Override public synchronized void onActivityStopped(Activity activity) {
+        if (activity == gameActivity.get() && !activity.isChangingConfigurations()) {
+            LilyNotifications.foreground(false);
+        }
         startedActivities = Math.max(0, startedActivities - 1);
         if (startedActivities == 0 && !activity.isChangingConfigurations()) {
             new Thread(MemorialNative::prepareShutdown, "ggfm-flush").start();

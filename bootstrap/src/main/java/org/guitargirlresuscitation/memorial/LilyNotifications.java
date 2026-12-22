@@ -9,14 +9,18 @@ import android.util.Log;
 import org.json.JSONObject;
 import java.io.File;
 import java.util.*;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /** Per-install opt-in. Android alarms deliver local messages without starting Unity or the server. */
 public final class LilyNotifications extends BroadcastReceiver {
     private static final String CHANNEL = "ggfm.lily";
     private static final String ALARM = "ggfm.LILY";
-    private static final ExecutorService QUEUE = Executors.newSingleThreadExecutor();
+    // Serialize preference and alarm changes, but release the thread between bursts.
+    private static final ThreadPoolExecutor QUEUE = new ThreadPoolExecutor(
+            0, 1, 10, TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>(),
+            task -> new Thread(task, "ggfm-reminders"));
     private static volatile Context app;
     private static volatile boolean playing;
 
@@ -42,16 +46,20 @@ public final class LilyNotifications extends BroadcastReceiver {
     }
     static void begin(Context context) {
         app = context.getApplicationContext();
-        clear(app);
+        if (enabled(app)) clear(app);
     }
     static void foreground(boolean value) {
+        if (value == playing) return;
         playing = value;
         Context c = app;
         if (value || c == null || !enabled(c)) return;
         QUEUE.execute(() -> {
             if (!enabled(c) || playing) return;
-            for (String key : prefs(c).getAll().keySet()) if (key.startsWith("at.3")) return;
             long now = System.currentTimeMillis();
+            for (Map.Entry<String, ?> entry : prefs(c).getAll().entrySet()) {
+                if (entry.getKey().startsWith("at.3") && entry.getValue() instanceof Long
+                        && (Long) entry.getValue() > now) return;
+            }
             schedule(c,3030,LilySchedule.tomorrow(now),null);
         });
     }
@@ -117,7 +125,8 @@ public final class LilyNotifications extends BroadcastReceiver {
             if (m == null) m = stock(c,id);
             if (m == null) return;
             prefs(c).edit().putLong("at."+id,at).putString("body."+id,m.toString()).apply();
-            c.getSystemService(AlarmManager.class).set(AlarmManager.RTC_WAKEUP,at,
+            int type = LilySchedule.wakeDevice(id) ? AlarmManager.RTC_WAKEUP : AlarmManager.RTC;
+            c.getSystemService(AlarmManager.class).set(type,at,
                     alarm(c,id,at,PendingIntent.FLAG_UPDATE_CURRENT));
             RuntimeJournal.event("local reminder scheduled id="+id+" at="+at);
         } catch (RuntimeException e) {

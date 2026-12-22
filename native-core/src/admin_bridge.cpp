@@ -49,14 +49,14 @@ bool InitializeAdminBridge(JavaVM* vm, JNIEnv* env) {
   lily_method = env->GetStaticMethodID(client_class, "lilyMessage", "(IJLjava/lang/String;)V");
   if (!lily_method) env->ExceptionClear();
   page_method = env->GetStaticMethodID(client_class, "showPage",
-      "(Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
+      "(Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;J)V");
   message_method = env->GetStaticMethodID(client_class, "showMessage",
       "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
   dismiss_method = env->GetStaticMethodID(client_class, "dismissPage", "()V");
   identity_method = env->GetStaticMethodID(client_class, "localMemberId", "(J)Ljava/lang/String;");
   list_method = env->GetStaticMethodID(client_class, "showList",
       "(Ljava/lang/String;[Ljava/lang/String;[ZLjava/lang/String;Ljava/lang/String;J)V");
-  currency_list_method = env->GetStaticMethodID(client_class, "showCurrencyList", "(Ljava/lang/String;J)V");
+  currency_list_method = env->GetStaticMethodID(client_class, "showCurrencyList", "(Ljava/lang/String;JZ)V");
   currency_input_method = env->GetStaticMethodID(client_class, "showCurrencyInput", "(Ljava/lang/String;Ljava/lang/String;J)V");
   if (!request_method || !page_method || !message_method || !dismiss_method || !identity_method || !list_method || !currency_list_method || !currency_input_method) {
     env->ExceptionClear();
@@ -106,7 +106,7 @@ void RecordGameplayEvent(const char* message) {
 }
 
 void ShowMemorialPage(std::string_view title, const std::array<std::string, 4>& labels,
-                      std::string_view close, std::string_view support_locale) {
+                      std::string_view close, std::string_view support_locale, std::uint32_t generation) {
   WithPanelEnvironment([&](JNIEnv* env) {
     auto* strings = env->FindClass("java/lang/String");
     auto* rows = env->NewObjectArray(4, strings, nullptr);
@@ -118,7 +118,8 @@ void ShowMemorialPage(std::string_view title, const std::array<std::string, 4>& 
     env->CallStaticVoidMethod(client_class, page_method,
         env->NewStringUTF(std::string(title).c_str()), rows,
         env->NewStringUTF(std::string(close).c_str()),
-        support_locale.empty() ? nullptr : env->NewStringUTF(std::string(support_locale).c_str()));
+        support_locale.empty() ? nullptr : env->NewStringUTF(std::string(support_locale).c_str()),
+        static_cast<jlong>(generation));
   });
 }
 
@@ -159,10 +160,11 @@ void DismissMemorialPage() {
   });
 }
 
-void ShowMemorialCurrencyList(std::string_view locale, std::uint32_t generation) {
+void ShowMemorialCurrencyList(std::string_view locale, std::uint32_t generation, bool removal) {
   WithPanelEnvironment([&](JNIEnv* env) {
     env->CallStaticVoidMethod(client_class, currency_list_method,
-        env->NewStringUTF(std::string(locale).c_str()), static_cast<jlong>(generation));
+        env->NewStringUTF(std::string(locale).c_str()), static_cast<jlong>(generation),
+        static_cast<jboolean>(removal));
   });
 }
 
