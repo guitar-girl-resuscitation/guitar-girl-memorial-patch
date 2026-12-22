@@ -34,7 +34,7 @@ import java.util.TimeZone;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Visible, fail-closed startup gate. Unity is not created until every line succeeds. */
-public final class MemorialStartupActivity extends Activity {
+public class MemorialStartupActivity extends Activity {
     private static final String TAG = "GGFM";
     // Preserve the game's original Firebase Unity lifecycle bridge. Remote
     // Firebase behavior is still retired by the native policy and local
@@ -54,6 +54,7 @@ public final class MemorialStartupActivity extends Activity {
     private TerminalBannerView bannerView;
     private HorizontalScrollView bannerScroll;
     private ScrollView logScroll;
+    private View startupView;
     private Button startButton;
     private Switch fastStartSwitch;
     private Switch reminders;
@@ -98,7 +99,18 @@ public final class MemorialStartupActivity extends Activity {
         if (!lastCrash.isEmpty()) {
             previousReport += "\n" + lastCrash;
         }
-        setContentView(buildView());
+        View launcher = buildView();
+        boolean returning = this instanceof MemorialRestartActivity.Return;
+        if (returning) {
+            fastStart = true;
+            TextView waiting = new TextView(this);
+            waiting.setText("Lily  /  …");
+            waiting.setGravity(Gravity.CENTER);
+            waiting.setBackgroundColor(0xfffbfaff);
+            waiting.setTextColor(0xff9d3869);
+            setContentView(waiting);
+            startupView = launcher;
+        } else setContentView(launcher);
         append("bootstrap: diagnostic gate ready; waiting for Start");
         if (!lastCrash.isEmpty()) appendTerminal("[WARN] Previous Java crash recorded; use the previous diagnostics export on the Saves page.");
         append("device: sdk=" + Build.VERSION.SDK_INT + " model=" + Build.MANUFACTURER + "/" + Build.MODEL
@@ -121,6 +133,7 @@ public final class MemorialStartupActivity extends Activity {
             } catch (Exception failure) { appendTerminal("[WARN] previous-process: " + startupFailureDetails(failure)); }
         }
         startButton.setOnClickListener(view -> startBootstrap());
+        if (returning) { mainHandler.post(this::startBootstrap); return; }
         updates.reportUpgrade();
         if (state == null && !getSharedPreferences("ggfm_startup_options", MODE_PRIVATE).getBoolean("hide_community", false))
             community(true);
@@ -365,6 +378,26 @@ public final class MemorialStartupActivity extends Activity {
             home.addView(fastStartSwitch);
             home.addView(reminders);
         }
+        Switch liveLog = new Switch(this);
+        Locale system = Locale.getDefault();
+        String locale = system.getLanguage();
+        if ("zh".equals(locale)) locale = ("Hant".equals(system.getScript()) ||
+                java.util.Arrays.asList("TW","HK","MO").contains(system.getCountry())) ? "zh-Hant" : "zh-Hans";
+        if ("in".equals(locale)) locale="id";
+        try {
+            org.json.JSONObject copy = new org.json.JSONObject(PanelStrings.get(locale));
+            liveLog.setText(copy.getString("logs"));
+            liveLog.setContentDescription(copy.getString("logs")+" · "+copy.getString("logHint"));
+        } catch (org.json.JSONException invalid) { liveLog.setText("Live log"); }
+        liveLog.setTextColor(LauncherStyle.INK);
+        liveLog.setMinHeight(ui.dp(48));
+        liveLog.setThumbTintList(fastStartSwitch.getThumbTintList());
+        liveLog.setTrackTintList(fastStartSwitch.getTrackTintList());
+        liveLog.setSwitchPadding(smallPad);
+        liveLog.setChecked(GameLog.enabled(this));
+        liveLog.setOnCheckedChangeListener((button,enabled)->getSharedPreferences("ggfm_startup_options",
+                MODE_PRIVATE).edit().putBoolean("game_log",enabled).apply());
+        home.addView(liveLog);
         ScrollView extensionScroll = new ScrollView(this);
         extensionScroll.addView(extensionArea);
         LinearLayout.LayoutParams extensionParams = new LinearLayout.LayoutParams(
@@ -623,6 +656,7 @@ public final class MemorialStartupActivity extends Activity {
             if (passReply.startsWith("200\n")) {
                 org.json.JSONObject pass = new org.json.JSONObject(passReply.substring(4));
                 int active = pass.getInt("activeSeason");
+                MemorialPanel.rememberPass(active);
                 long loginDay = Math.floorDiv(nowSeconds + offsetMinutes * 60L, 86400L);
                 boolean hasAnchor = pass.has("anchorSeason") && pass.has("anchorDay");
                 MemorialNative.setPassAnchor(hasAnchor ? pass.getLong("anchorDay") : loginDay,
@@ -682,7 +716,7 @@ public final class MemorialStartupActivity extends Activity {
         try {
             startButton.setText(words.launching);
             startupStage = "unity.activity.launch";
-            append("scene: launching " + UNITY_ACTIVITY + "; runtime Hooks install when IL2CPP loads");
+            append("scene: launching " + UNITY_ACTIVITY + "; runtime Hooks ready");
             bringUnityToFront();
             UNITY_RELEASED = true;
         } catch (Throwable failure) {
@@ -710,6 +744,7 @@ public final class MemorialStartupActivity extends Activity {
     }
 
     private void appendError(String line) {
+        if (startupView != null) { setContentView(startupView); startupView = null; }
         RuntimeJournal.event("startup failure " + startupStage + " " + line);
         Log.e(TAG, line);
         drainServerLogs();

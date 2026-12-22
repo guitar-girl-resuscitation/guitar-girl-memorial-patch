@@ -47,6 +47,7 @@ final class RuntimeJournal {
 
     static synchronized void event(String message) {
         if (!running) return;
+        GameLog.offer(message);
         try { sessions.event(message); }
         catch (IOException error) { android.util.Log.w("GGFM", "journal write failed", error); }
     }

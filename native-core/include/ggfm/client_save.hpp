@@ -10,6 +10,7 @@ bool SaveAfterLocalSuccess(Operation operation, QueueSave queue_save) {
   if (success) queue_save();
   return success;
 }
+bool QueuePanelSave();
 bool InitializeClientSave(std::uintptr_t il2cpp_base);
 HookBinding ResolveClientSaveHook(std::string_view name);
 }

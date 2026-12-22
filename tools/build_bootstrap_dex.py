@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Bounded local bootstrap compilation; no game classes/resources are inputs."""
 import argparse
+import json
 from pathlib import Path
 import subprocess
 import os
@@ -20,6 +21,20 @@ def main():
     if args.output.exists(): raise SystemExit("refusing to overwrite bootstrap output")
     classes = args.output / "classes"
     classes.mkdir(parents=True)
+    # Embed our own localized UI copy, independent of APK resources.
+    words = json.loads((root / "localization/strings.json").read_text(encoding="utf8"))["locales"]
+    panel = json.loads((root / "localization/panel.json").read_text(encoding="utf8"))
+    if words.keys() != panel.keys() or any(row.keys() != panel["en"].keys() for row in panel.values()):
+        raise ValueError("incomplete panel locale")
+    strings = args.output / "PanelStrings.java"
+    lines = ["package org.guitargirlresuscitation.memorial;",
+             "final class PanelStrings { static String get(String language) { switch (language) {"]
+    for locale, text in words.items():
+        value = json.dumps({**text, **panel[locale]}, ensure_ascii=False)
+        case = "default" if locale == "en" else "case " + json.dumps(locale)
+        lines.append(f"{case}: return {json.dumps(value, ensure_ascii=False)};")
+    strings.write_text("\n".join(lines + ["} } }"]), encoding="utf8")
+    sources.append(strings)
     executable_suffix = ".exe" if os.name == "nt" else ""
     subprocess.run([str(args.java_home / ("bin/javac" + executable_suffix)), "-J-Xmx256m",
                     "--release", "8", "-encoding", "UTF-8", "-classpath", str(android),

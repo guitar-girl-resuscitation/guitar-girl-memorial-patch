@@ -42,7 +42,6 @@ final class MemorialNative {
     static native int prepareShutdown();
     static native int stop();
     static native boolean queueLegacySelection(long generation, int index);
-    static native boolean queueCurrencyAmount(long generation, String amount);
 
     private MemorialNative() {}
 }

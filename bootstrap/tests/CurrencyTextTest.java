@@ -8,13 +8,9 @@ public final class CurrencyTextTest {
             if (!CurrencyText.forLocale(locale).title.equals("補充貨幣")) throw new AssertionError(locale);
         for (String locale : new String[]{"ko", "en", "ja", "zh-Hans", "zh-Hant", "vi", "es", "it", "id", "th", "pt", "hi"}) {
             CurrencyText words = CurrencyText.forLocale(locale);
-            String[] root = words.rootRows(new String[]{"assist","legacy","currency","more"});
-            if (root.length != 5 || !root[2].equals(words.title) || !root[3].equals(words.removalTitle)
-                    || root[2].equals(root[3]) || !root[4].equals("more")
-                    || words.page(false).length != 6 || words.page(true).length != 2
-                    || !words.page(true)[0].equals(words.names[3]) || !words.page(true)[1].equals(words.names[4]))
+            if (words.title.equals(words.removalTitle) || words.removalTitle.isEmpty())
                 throw new AssertionError("currency menu mismatch: " + locale);
-            if (locale.equals("zh-Hans") && !root[3].equals("减扣货币")) throw new AssertionError(locale);
+            if (locale.equals("zh-Hans") && !words.removalTitle.equals("减扣货币")) throw new AssertionError(locale);
             if (words.names.length != 8 || words.title.isEmpty() || words.invalid.isEmpty()
                     || words.warning.isEmpty() || words.remove.isEmpty()
                     || !words.names[6].contains(words.names[3]) || !words.names[7].contains(words.names[4])

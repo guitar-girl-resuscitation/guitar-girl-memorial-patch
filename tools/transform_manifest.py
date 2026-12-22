@@ -189,6 +189,17 @@ def transform(
         {A + "name": "android.intent.category.LAUNCHER"},
     )
 
+    for suffix in ("", "$Return"):
+        attributes = {
+            A + "name": "org.guitargirlresuscitation.memorial.MemorialRestartActivity" + suffix,
+            A + "exported": "false",
+            A + "screenOrientation": "portrait",
+            A + "theme": "@android:style/Theme.Material.Light.NoActionBar",
+        }
+        if not suffix:
+            attributes[A + "process"] = ":restart"
+        ET.SubElement(application, "activity", attributes)
+
     provider_name = "org.guitargirlresuscitation.memorial.MemorialBootstrapProvider"
     if any(
         child.tag == "provider" and child.get(A + "name") == provider_name

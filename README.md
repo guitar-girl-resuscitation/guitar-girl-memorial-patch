@@ -34,6 +34,8 @@ Memorial settings expose lists of eligible discontinued clothes/guitars, ownersh
 
 Pass selection lists seasons directly and resets that save's daily rotation anchor. Slot changes are pending until a restart/title-login boundary, never a live identity swap inside the current Unity session.
 
+Choose **Save & restart** to return directly to the game after changing slots or seasons. Enable **Live log** on the launcher home page to see recent events over the game. It is off by default and touches pass through to the game.
+
 The launch screen provides diagnostics and save import/export controls. Import overwrites the current database: export anything you want to keep first. No compatibility with experimental/official cloud save formats is promised.
 
 Memorial UI/announcements provide the client's 12 languages with English fallback. Real diagnostic logs intentionally remain English.

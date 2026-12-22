@@ -35,11 +35,14 @@ class HookGeneratorTests(unittest.TestCase):
 
     def test_pass_selection_is_a_scrollable_list_with_generation_checked_events(self):
         source = (ROOT / "native-core/src/memorial_ui.cpp").read_text(encoding="utf-8")
-        page = source.split("void ShowPassList()", 1)[1].split("void ShowSaveList", 1)[0]
-        self.assertIn("ShowMemorialList", page)
-        self.assertNotIn("Action::Previous", page)
-        self.assertNotIn("Action::Next", page)
-        self.assertIn("menu.page == Page::PassList && selected->index < menu.seasons.size()", source)
+        panel = (ROOT / "bootstrap/src/main/java/org/guitargirlresuscitation/memorial/MemorialPanel.java").read_text(encoding="utf-8")
+        self.assertIn("panel_queue.Current(*command)", source)
+        self.assertIn("generation!=p.generation", panel)
+        self.assertIn("seasons.length()", panel)
+        self.assertIn("seasons.optInt(i)", panel)
+        self.assertIn("new ScrollView(a)", panel)
+        self.assertIn("saveThen(()->submit(MANAGE", panel)
+        self.assertNotIn("Action::Previous", source)
 
     def test_client_upgrade_save_uses_checked_stock_entrypoints(self):
         manifest = json.loads((ROOT / "compatibility" / "8.0.0.json").read_text(encoding="utf-8"))

@@ -13,12 +13,9 @@ jmethodID request_method = nullptr;
 jmethodID lily_method = nullptr;
 jmethodID journal_method = nullptr;
 jmethodID page_method = nullptr;
-jmethodID message_method = nullptr;
+jmethodID action_method = nullptr;
 jmethodID dismiss_method = nullptr;
 jmethodID identity_method = nullptr;
-jmethodID list_method = nullptr;
-jmethodID currency_list_method = nullptr;
-jmethodID currency_input_method = nullptr;
 std::mutex bridge_mutex;
 
 std::string Utf8(JNIEnv* env, jstring value) {
@@ -48,17 +45,11 @@ bool InitializeAdminBridge(JavaVM* vm, JNIEnv* env) {
   if (!journal_method) env->ExceptionClear();
   lily_method = env->GetStaticMethodID(client_class, "lilyMessage", "(IJLjava/lang/String;)V");
   if (!lily_method) env->ExceptionClear();
-  page_method = env->GetStaticMethodID(client_class, "showPage",
-      "(Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;J)V");
-  message_method = env->GetStaticMethodID(client_class, "showMessage",
-      "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
+  page_method = env->GetStaticMethodID(client_class, "showPage", "(Ljava/lang/String;J)V");
+  action_method = env->GetStaticMethodID(client_class, "execute", "(JIJ)Z");
   dismiss_method = env->GetStaticMethodID(client_class, "dismissPage", "()V");
   identity_method = env->GetStaticMethodID(client_class, "localMemberId", "(J)Ljava/lang/String;");
-  list_method = env->GetStaticMethodID(client_class, "showList",
-      "(Ljava/lang/String;[Ljava/lang/String;[ZLjava/lang/String;Ljava/lang/String;J)V");
-  currency_list_method = env->GetStaticMethodID(client_class, "showCurrencyList", "(Ljava/lang/String;JZ)V");
-  currency_input_method = env->GetStaticMethodID(client_class, "showCurrencyInput", "(Ljava/lang/String;Ljava/lang/String;J)V");
-  if (!request_method || !page_method || !message_method || !dismiss_method || !identity_method || !list_method || !currency_list_method || !currency_input_method) {
+  if (!request_method || !page_method || !action_method || !dismiss_method || !identity_method) {
     env->ExceptionClear();
     env->DeleteGlobalRef(client_class);
     client_class = nullptr;
@@ -105,75 +96,26 @@ void RecordGameplayEvent(const char* message) {
   });
 }
 
-void ShowMemorialPage(std::string_view title, const std::array<std::string, 4>& labels,
-                      std::string_view close, std::string_view support_locale, std::uint32_t generation) {
+void ShowMemorialPage(std::string_view locale, std::uint32_t generation) {
   WithPanelEnvironment([&](JNIEnv* env) {
-    auto* strings = env->FindClass("java/lang/String");
-    auto* rows = env->NewObjectArray(4, strings, nullptr);
-    for (int i = 0; i < 4; ++i) {
-      auto* value = env->NewStringUTF(labels[i].c_str());
-      env->SetObjectArrayElement(rows, i, value);
-      env->DeleteLocalRef(value);
-    }
     env->CallStaticVoidMethod(client_class, page_method,
-        env->NewStringUTF(std::string(title).c_str()), rows,
-        env->NewStringUTF(std::string(close).c_str()),
-        support_locale.empty() ? nullptr : env->NewStringUTF(std::string(support_locale).c_str()),
-        static_cast<jlong>(generation));
+        env->NewStringUTF(std::string(locale).c_str()), static_cast<jlong>(generation));
   });
 }
 
-void ShowMemorialMessage(std::string_view title, std::string_view body, std::string_view close) {
+bool ExecutePanelAction(std::uint32_t generation, int action, bool ready) {
+  bool success = false;
   WithPanelEnvironment([&](JNIEnv* env) {
-    env->CallStaticVoidMethod(client_class, message_method,
-        env->NewStringUTF(std::string(title).c_str()),
-        env->NewStringUTF(std::string(body).c_str()),
-        env->NewStringUTF(std::string(close).c_str()));
+    success = env->CallStaticBooleanMethod(client_class, action_method,
+        static_cast<jlong>(generation), static_cast<jint>(action),
+        ready ? static_cast<jlong>(NextRequestSequence()) : jlong{0}) == JNI_TRUE;
   });
-}
-
-void ShowMemorialList(std::string_view title, const std::vector<std::string>& labels,
-                      const std::vector<bool>& enabled, std::string_view back,
-                      std::string_view close, std::uint32_t generation) {
-  if (labels.size() != enabled.size() || labels.size() > 4096) return;
-  WithPanelEnvironment([&](JNIEnv* env) {
-    auto* strings = env->FindClass("java/lang/String");
-    auto* rows = env->NewObjectArray(static_cast<jsize>(labels.size()), strings, nullptr);
-    auto* flags = env->NewBooleanArray(static_cast<jsize>(labels.size()));
-    for (jsize i = 0; i < static_cast<jsize>(labels.size()); ++i) {
-      auto* value = env->NewStringUTF(labels[i].c_str());
-      env->SetObjectArrayElement(rows, i, value);
-      env->DeleteLocalRef(value);
-      const jboolean active = enabled[i];
-      env->SetBooleanArrayRegion(flags, i, 1, &active);
-    }
-    env->CallStaticVoidMethod(client_class, list_method,
-        env->NewStringUTF(std::string(title).c_str()), rows, flags,
-        env->NewStringUTF(std::string(back).c_str()),
-        env->NewStringUTF(std::string(close).c_str()), static_cast<jlong>(generation));
-  });
+  return success;
 }
 
 void DismissMemorialPage() {
   WithPanelEnvironment([](JNIEnv* env) {
     env->CallStaticVoidMethod(client_class, dismiss_method);
-  });
-}
-
-void ShowMemorialCurrencyList(std::string_view locale, std::uint32_t generation, bool removal) {
-  WithPanelEnvironment([&](JNIEnv* env) {
-    env->CallStaticVoidMethod(client_class, currency_list_method,
-        env->NewStringUTF(std::string(locale).c_str()), static_cast<jlong>(generation),
-        static_cast<jboolean>(removal));
-  });
-}
-
-void ShowMemorialCurrencyInput(std::string_view currency, std::string_view locale,
-                               std::uint32_t generation) {
-  WithPanelEnvironment([&](JNIEnv* env) {
-    env->CallStaticVoidMethod(client_class, currency_input_method,
-        env->NewStringUTF(std::string(currency).c_str()),
-        env->NewStringUTF(std::string(locale).c_str()), static_cast<jlong>(generation));
   });
 }
 

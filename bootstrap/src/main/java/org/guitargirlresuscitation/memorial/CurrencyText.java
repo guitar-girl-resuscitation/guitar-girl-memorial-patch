@@ -17,14 +17,6 @@ final class CurrencyText {
         this.count = count; this.invalid = invalid;
     }
 
-    String[] page(boolean removal) {
-        return removal ? new String[]{names[3], names[4]} : java.util.Arrays.copyOf(names, 6);
-    }
-
-    String[] rootRows(String[] rows) {
-        return new String[]{rows[0], rows[1], title, removalTitle, rows[3]};
-    }
-
     static int index(String key) {
         for (int i = 0; i < KEYS.length; i++) if (KEYS[i].equals(key)) return i;
         return -1;

@@ -25,12 +25,18 @@ cache lengths locally. The launcher allows its configured HTTPS update origin
 through the Java proxy selector. This policy only covers clients that consult
 the selector, not arbitrary native sockets.
 
-The settings screen reuses the original four rows and common popup. Its nested
-pages cover one-item-per-mail legacy delivery, currency grants, all available
-Star Pass seasons and save management. Unique content already owned or pending
-in mail is rejected. A save or pass selection writes only pending state; the
-next screen asks the player to restart and invokes Unity `Application.Quit`
-only after explicit confirmation.
+The settings entry opens an Android dialog with four tabs. Browsing stays in
+the dialog. A generation-checked queue sends mutations to Unity so mailbox
+refreshes and quest events run on its thread. The Patcher invokes
+`tools/panel_icons.py` on the verified decoded asset split. Only the generated
+APK contains the menu thumbnails.
+
+Before switching, the panel requests a full save and waits for the database
+revision to advance. Save & restart checkpoints the old profile. A private
+handoff Activity in the :restart process waits for the Unity process's Binder
+to die before starting the non-exported quick return Activity. It does not
+open SQLite. The optional launcher log window belongs to the game Activity,
+is not focusable or touchable and never requests a system overlay permission.
 
 The bootstrap checks Server ABI 1 and compares Server's exported policy
 SHA-256 with the Patch policy compiled into the loader. Startup fails closed on

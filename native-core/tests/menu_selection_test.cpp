@@ -22,23 +22,4 @@ int main() {
   const auto last = queue.Consume();
   assert(last && last->index == 4095 && queue.Current(*last));
   std::puts("menu selection queue: PASS");
-  ggfm::MenuAmountQueue amounts;
-  const auto prompt = amounts.Publish();
-  assert(!amounts.Queue(0, "1"));
-  assert(!amounts.Queue(prompt, ""));
-  assert(!amounts.Queue(prompt, "1\"}"));
-  assert(!amounts.Queue(prompt, "-1"));
-  assert(!amounts.Queue(prompt, std::string(65, '1')));
-  assert(amounts.Queue(prompt, "1A+250k"));
-  assert(!amounts.Queue(prompt, "2"));
-  const auto input = amounts.Consume();
-  assert(input && input->amount == "1A+250k" && amounts.Current(*input));
-  assert(!amounts.Consume());
-  const auto reopened = amounts.Publish();
-  assert(!amounts.Current(*input));
-  assert(!amounts.Queue(prompt, "1"));
-  assert(amounts.Queue(reopened, "2.5"));
-  amounts.Publish();
-  assert(!amounts.Consume());
-  std::puts("menu amount queue: PASS");
 }

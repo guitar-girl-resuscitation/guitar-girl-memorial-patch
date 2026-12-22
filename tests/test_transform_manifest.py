@@ -79,6 +79,12 @@ class ManifestTransformTests(unittest.TestCase):
             ]
             self.assertEqual(1, len(startup))
             self.assertTrue(MODULE.is_launcher(startup[0]))
+            relay = {n.get(A+"name").split(".")[-1]: n for n in application.findall("activity")
+                     if "MemorialRestartActivity" in n.get(A+"name", "")}
+            self.assertEqual(set(relay), {"MemorialRestartActivity", "MemorialRestartActivity$Return"})
+            self.assertTrue(all(n.get(A+"exported") == "false" for n in relay.values()))
+            self.assertEqual(relay["MemorialRestartActivity"].get(A+"process"), ":restart")
+            self.assertIsNone(relay["MemorialRestartActivity$Return"].get(A+"process"))
             nodes = list(application)
             target = next(node for node in nodes if node.get(A + "name") == MODULE.LOCAL_PRICE_ACTIVITY)
             self.assertEqual("@android:style/Theme.NoDisplay", target.get(A + "theme"))

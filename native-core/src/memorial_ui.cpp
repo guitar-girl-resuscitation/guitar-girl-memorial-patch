@@ -1,6 +1,7 @@
 #include "ggfm/memorial_ui.hpp"
 
 #include "ggfm/admin_bridge.hpp"
+#include "ggfm/client_save.hpp"
 #include "ggfm/menu_selection.hpp"
 #include "ggfm/il2cpp_gc_handle.hpp"
 
@@ -119,91 +120,10 @@ VoidInstance original_restore = nullptr;
 VoidInstance original_help = nullptr;
 VoidInstance original_privacy = nullptr;
 
-enum class Page {
-  Normal,
-  Assist,
-  Root,
-  More,
-  LegacyArea,
-  LegacyKind,
-  LegacyList,
-  CurrencyList,
-  CurrencyAmount,
-  PassList,
-  SaveRoot,
-  SaveList,
-  SaveDeleteList,
-  Restart,
-};
-
-enum class Action {
-  None,
-  Assist,
-  SpendCandy,
-  SpendChocolate,
-  Enter,
-  Close,
-  BackRoot,
-  BackMore,
-  Legacy,
-  Currency,
-  More,
-  Pass,
-  Saves,
-  SaveList,
-  SaveCreate,
-  SaveDelete,
-  DeleteCurrent,
-  BackSaves,
-  About,
-  Area1,
-  Area2,
-  Costume,
-  Guitar,
-  Music,
-  Previous,
-  Next,
-  Select,
-  Amount100,
-  Amount1K,
-  Amount1A,
-  Restart,
-};
-
-struct LegacyItem {
-  std::string kind;
-  int area = 1;
-  std::int64_t id = 0;
-  std::string name;
-  bool can_send = false;
-};
-
-struct SaveSlot {
-  std::int64_t usn = 0;
-  std::string name;
-  bool active = false;
-  bool pending = false;
-  std::int64_t level = 1;
-};
-
-struct MenuState {
-  void* manager = nullptr;
-  Page page = Page::Normal;
-  std::array<Action, 4> actions{};
-  int area = 1;
-  std::string kind;
-  std::size_t index = 0;
-  std::vector<LegacyItem> legacy;
-  std::vector<std::string> currencies;
-  bool removing = false;
-  std::vector<int> seasons;
-  std::vector<SaveSlot> saves;
-  std::string selected_currency;
-};
-
-MenuState menu;
-MenuSelectionQueue legacy_selection;
-MenuAmountQueue currency_amount;
+void* settings_manager = nullptr;
+MenuSelectionQueue panel_queue;
+// Matched by MemorialPanel. Only these actions need Unity side effects.
+enum PanelAction : unsigned { Mail, Remove, SpendCandy, SpendChocolate, Manage, Save };
 
 std::uintptr_t FieldOffset(const std::string_view name) {
   const auto found = std::find_if(
@@ -461,393 +381,8 @@ const LocaleText& Text(void* manager) {
   return found == kGeneratedLocales.end() ? kGeneratedLocales[0] : *found;
 }
 
-void Render(std::array<std::string, 4> labels,
-            const std::array<Action, 4> actions) {
-  menu.actions = actions;
-  const auto& text = Text(menu.manager);
-  const bool root = menu.page == Page::Root;
-  ShowMemorialPage(text.menu, labels, text.close, root ? text.locale : std::string_view{},
-                   root ? legacy_selection.Publish() : 0);
-}
-
-void ShowRoot() {
-  const auto& text = Text(menu.manager);
-  menu.page = Page::Root;
-  Render({std::string(text.assist), std::string(text.legacy),
-          std::string(text.currency), std::string(text.more)},
-         {Action::Assist, Action::Legacy, Action::Currency, Action::More});
-}
-
-void ShowAssist() {
-  const auto& text = Text(menu.manager);
-  menu.page = Page::Assist;
-  Render({std::string(text.back), std::string(text.spend_candy),
-          std::string(text.spend_chocolate), std::string(text.close)},
-         {Action::BackRoot, Action::SpendCandy, Action::SpendChocolate, Action::Close});
-}
-
-void ShowMore() {
-  const auto& text = Text(menu.manager);
-  menu.page = Page::More;
-  Render({std::string(text.back), std::string(text.pass), std::string(text.saves),
-          std::string(text.about)},
-         {Action::BackRoot, Action::Pass, Action::Saves, Action::About});
-}
-
-void ShowSaveRoot() {
-  const auto& text = Text(menu.manager);
-  menu.page = Page::SaveRoot;
-  Render({std::string(text.back), std::string(text.switch_save),
-          std::string(text.create), std::string(text.remove)},
-         {Action::BackMore, Action::SaveList, Action::SaveCreate,
-          Action::SaveDelete});
-}
-
-void ShowRestartPage(const Action back) {
-  const auto& text = Text(menu.manager);
-  menu.page = Page::Restart;
-  Render({std::string(text.back), std::string(text.restart),
-          std::string(text.close), std::string(text.close)},
-         {back, Action::Restart, Action::Close, Action::Close});
-}
-
-void QuitGame() {
-  if (!ResolveTypes() || application_class == nullptr) return;
-  if (const auto* quit = class_get_method(application_class, "Quit", 0);
-      quit != nullptr) {
-    Invoke(quit, nullptr, nullptr);
-    return;
-  }
-  if (const auto* quit = class_get_method(application_class, "Quit", 1);
-      quit != nullptr) {
-    std::int32_t exit_code = 0;
-    void* arguments[] = {&exit_code};
-    Invoke(quit, nullptr, arguments);
-  }
-}
-
-void ShowLegacyArea() {
-  const auto& text = Text(menu.manager);
-  menu.page = Page::LegacyArea;
-  Render({std::string(text.back), std::string(text.ch1), std::string(text.ch2),
-          std::string(text.close)},
-         {Action::BackRoot, Action::Area1, Action::Area2, Action::Close});
-}
-
-void ShowLegacyKind() {
-  const auto& text = Text(menu.manager);
-  menu.page = Page::LegacyKind;
-  Render({std::string(text.back), std::string(text.outfit), std::string(text.guitar),
-          std::string(text.music)},
-         {Action::Legacy, Action::Costume, Action::Guitar, Action::Music});
-}
-
-std::optional<std::string> JsonString(const std::string_view object,
-                                      const std::string_view key) {
-  const auto marker = std::string("\"") + std::string(key) + "\":";
-  auto start = object.find(marker);
-  if (start == std::string_view::npos) return std::nullopt;
-  start += marker.size();
-  while (start < object.size() && object[start] == ' ') ++start;
-  if (start >= object.size() || object[start] != '"') return std::nullopt;
-  ++start;
-  std::string result;
-  for (std::size_t cursor = start; cursor < object.size(); ++cursor) {
-    const char value = object[cursor];
-    if (value == '"') return result;
-    if (value == '\\' && cursor + 1 < object.size()) {
-      const char escaped = object[++cursor];
-      if (escaped == 'n') result.push_back('\n');
-      else if (escaped == 'r') result.push_back('\r');
-      else if (escaped == 't') result.push_back('\t');
-      else result.push_back(escaped);
-    } else {
-      result.push_back(value);
-    }
-  }
-  return std::nullopt;
-}
-
-std::optional<std::int64_t> JsonInteger(const std::string_view object,
-                                        const std::string_view key) {
-  const auto marker = std::string("\"") + std::string(key) + "\":";
-  auto start = object.find(marker);
-  if (start == std::string_view::npos) return std::nullopt;
-  start += marker.size();
-  while (start < object.size() && object[start] == ' ') ++start;
-  auto end = start;
-  while (end < object.size() && (object[end] == '-' ||
-         (object[end] >= '0' && object[end] <= '9'))) ++end;
-  std::int64_t value = 0;
-  const auto parsed = std::from_chars(object.data() + start, object.data() + end, value);
-  return parsed.ec == std::errc{} ? std::optional(value) : std::nullopt;
-}
-
-std::vector<std::string_view> JsonObjects(const std::string& json) {
-  std::vector<std::string_view> result;
-  bool quoted = false;
-  bool escaped = false;
-  int depth = 0;
-  std::size_t start = 0;
-  for (std::size_t index = 0; index < json.size(); ++index) {
-    const char value = json[index];
-    if (quoted) {
-      if (escaped) escaped = false;
-      else if (value == '\\') escaped = true;
-      else if (value == '"') quoted = false;
-      continue;
-    }
-    if (value == '"') quoted = true;
-    else if (value == '{') {
-      if (depth++ == 0) start = index;
-    } else if (value == '}' && depth > 0 && --depth == 0) {
-      result.emplace_back(json.data() + start, index - start + 1);
-    }
-  }
-  return result;
-}
-
-void Popup(const std::string_view title, const std::string_view description) {
-  ShowMemorialMessage(title, description, Text(menu.manager).close);
-}
-
-void ShowError(const AdminResponse& response) {
-  const auto& text = Text(menu.manager);
-  __android_log_print(ANDROID_LOG_WARN, "GGFM", "ui: memorial request failed status=%d", response.status);
-  if (response.status == 409) Popup(text.menu, text.owned);
-  else Popup(text.menu, text.error);
-}
-
-void ShowLegacyList() {
-  const auto& text = Text(menu.manager);
-  auto response = AdminRequest("GET", "/memorial/v1/legacy-items");
-  if (!response.ok()) {
-    ShowError(response);
-    return;
-  }
-  menu.legacy.clear();
-  const auto locale = Text(menu.manager).locale;
-  for (const auto object : JsonObjects(response.body)) {
-    const auto kind = JsonString(object, "kind");
-    const auto area = JsonInteger(object, "area");
-    const auto id = JsonInteger(object, "id");
-    if (!kind || !area || !id || *kind != menu.kind || *area != menu.area) continue;
-    const auto names_at = object.find("\"names\":");
-    auto name = names_at == std::string_view::npos
-                    ? std::optional<std::string>{}
-                    : JsonString(object.substr(names_at), locale);
-    if (!name && names_at != std::string_view::npos)
-      name = JsonString(object.substr(names_at), "en");
-    menu.legacy.push_back({*kind, static_cast<int>(*area), *id,
-                           name.value_or(*kind + " " + std::to_string(*id)),
-                           object.find("\"canSend\":true") != std::string_view::npos});
-  }
-  if (menu.legacy.empty()) {
-    Popup(text.legacy, text.error);
-    return;
-  }
-  menu.page = Page::LegacyList;
-  menu.actions = {Action::None, Action::None, Action::Select, Action::None};
-  std::vector<std::string> labels;
-  std::vector<bool> enabled;
-  for (const auto& item : menu.legacy) {
-    labels.push_back(item.name + "\n" + std::string(item.can_send ? text.send : text.owned));
-    enabled.push_back(item.can_send);
-  }
-  ShowMemorialList(text.legacy, labels, enabled, text.back, text.close, legacy_selection.Publish());
-}
-
-void ShowCurrencyList() {
-  const auto& text = Text(menu.manager);
-  if (menu.removing) menu.currencies = {"remove_candy", "remove_chocolate"};
-  else menu.currencies = {"ch1_like", "ch2_like", "ch2_note", "candy", "chocolate", "fans"};
-  currency_amount.Publish();
-  menu.page = Page::CurrencyList;
-  menu.actions = {Action::BackRoot, Action::None, Action::Select, Action::None};
-  ShowMemorialCurrencyList(text.locale, legacy_selection.Publish(), menu.removing);
-}
-
-void ShowAmountList() {
-  const auto& text = Text(menu.manager);
-  menu.page = Page::CurrencyAmount;
-  legacy_selection.Publish();
-  menu.actions = {Action::Currency, Action::None, Action::None, Action::None};
-  ShowMemorialCurrencyInput(menu.selected_currency, text.locale, currency_amount.Publish());
-}
-
-void ShowPassList() {
-  const auto& text = Text(menu.manager);
-  if (menu.seasons.empty()) {
-    const auto response = AdminRequest("GET", "/memorial/v1/star-pass");
-    if (!response.ok()) {
-      ShowError(response);
-      return;
-    }
-    const auto start = response.body.find("\"seasons\":[");
-    if (start != std::string::npos) {
-      auto cursor = start + 11;
-      while (cursor < response.body.size() && response.body[cursor] != ']') {
-        while (cursor < response.body.size() &&
-               (response.body[cursor] == ',' || response.body[cursor] == ' ')) ++cursor;
-        int season = 0;
-        const auto parsed = std::from_chars(response.body.data() + cursor,
-                                            response.body.data() + response.body.size(), season);
-        if (parsed.ec != std::errc{}) break;
-        menu.seasons.push_back(season);
-        cursor = parsed.ptr - response.body.data();
-      }
-    }
-  }
-  if (menu.seasons.empty()) {
-    Popup(text.pass, text.error);
-    return;
-  }
-  menu.index %= menu.seasons.size();
-  menu.page = Page::PassList;
-  menu.actions = {Action::BackMore, Action::None, Action::Select, Action::None};
-  std::vector<std::string> labels;
-  for (const auto season : menu.seasons) {
-    labels.push_back(std::string(text.pass) + " " + std::to_string(season));
-  }
-  ShowMemorialList(std::string(text.pass) + "\n" + std::string(text.restart),
-                   labels, std::vector<bool>(labels.size(), true),
-                   text.back, text.close, legacy_selection.Publish());
-}
-
-void ShowSaveList(const bool deleting = false) {
-  const auto& text = Text(menu.manager);
-  const auto response = AdminRequest("GET", "/memorial/v1/slots");
-  if (!response.ok()) {
-    ShowError(response);
-    return;
-  }
-  menu.saves.clear();
-  for (const auto object : JsonObjects(response.body)) {
-    const auto usn = JsonInteger(object, "usn");
-    const auto name = JsonString(object, "displayName");
-    if (!usn || !name) continue;
-    menu.saves.push_back({*usn, *name, object.find("\"active\":true") != std::string_view::npos,
-                          object.find("\"pending\":true") != std::string_view::npos,
-                          JsonInteger(object, "lilyLevel").value_or(1)});
-  }
-  if (menu.saves.empty()) {
-    Popup(text.saves, text.error);
-    return;
-  }
-  menu.index %= menu.saves.size();
-  const auto& slot = menu.saves[menu.index];
-  const std::string marker = slot.active ? " [" + std::string(text.active) + "]"
-                                         : (slot.pending ? " [" + std::string(text.pending) + "]" : "");
-  menu.page = deleting ? Page::SaveDeleteList : Page::SaveList;
-  Render({std::string(text.back), std::string(text.previous),
-          slot.name + " · Lv." + std::to_string(slot.level) + marker + (deleting ? " · " + std::string(text.remove) : ""),
-          std::string(text.next)},
-         {Action::BackSaves, Action::Previous,
-          deleting ? Action::DeleteCurrent : Action::Select, Action::Next});
-}
-
-void Move(const int delta) {
-  if (menu.page == Page::LegacyList && !menu.legacy.empty()) {
-    menu.index = delta < 0 ? (menu.index + menu.legacy.size() - 1) % menu.legacy.size()
-                           : (menu.index + 1) % menu.legacy.size();
-    ShowLegacyList();
-  } else if (menu.page == Page::CurrencyList && !menu.currencies.empty()) {
-    menu.index = delta < 0 ? (menu.index + menu.currencies.size() - 1) % menu.currencies.size()
-                           : (menu.index + 1) % menu.currencies.size();
-    ShowCurrencyList();
-  } else if (menu.page == Page::PassList && !menu.seasons.empty()) {
-    menu.index = delta < 0 ? (menu.index + menu.seasons.size() - 1) % menu.seasons.size()
-                           : (menu.index + 1) % menu.seasons.size();
-    ShowPassList();
-  } else if ((menu.page == Page::SaveList || menu.page == Page::SaveDeleteList) &&
-             !menu.saves.empty()) {
-    menu.index = delta < 0 ? (menu.index + menu.saves.size() - 1) % menu.saves.size()
-                           : (menu.index + 1) % menu.saves.size();
-    ShowSaveList(menu.page == Page::SaveDeleteList);
-  }
-}
-
-void SelectCurrent() {
-  const auto& text = Text(menu.manager);
-  AdminResponse response;
-  if (menu.page == Page::LegacyList) {
-    if (menu.index >= menu.legacy.size() || !menu.legacy[menu.index].can_send) {
-      Popup(text.legacy, text.owned);
-      return;
-    }
-    const auto& item = menu.legacy[menu.index];
-    const auto path = "/memorial/v1/legacy-items/" + item.kind + "/" +
-                      std::to_string(item.area) + "/" + std::to_string(item.id) + "/mail";
-    response = AdminRequest("POST", path);
-    if (response.ok()) pending_mail_refresh = true;
-    if (response.ok() || response.status == 409) ShowLegacyList();
-    response.ok() ? Popup(text.legacy, text.sent) : ShowError(response);
-  } else if (menu.page == Page::CurrencyList) {
-    menu.selected_currency = menu.currencies[menu.index];
-    ShowAmountList();
-  } else if (menu.page == Page::PassList) {
-    response = AdminRequest("POST", "/memorial/v1/star-pass/" +
-                                        std::to_string(menu.seasons[menu.index]) + "/select");
-    if (response.ok()) {
-      ShowRestartPage(Action::BackMore);
-      Popup(text.pass, text.restart);
-    } else {
-      ShowError(response);
-    }
-  } else if (menu.page == Page::SaveList) {
-    if (menu.saves[menu.index].active) {
-      Popup(text.saves, text.active);
-      return;
-    }
-    response = AdminRequest("POST", "/memorial/v1/slots/" +
-                                        std::to_string(menu.saves[menu.index].usn) + "/select");
-    if (response.ok()) {
-      ShowRestartPage(Action::BackSaves);
-      Popup(text.saves, text.restart);
-    } else {
-      ShowError(response);
-    }
-  }
-}
-
-std::string JsonEscape(const std::string_view input) {
-  std::string output;
-  output.reserve(input.size());
-  for (const char value : input) {
-    if (value == '\\' || value == '"') output.push_back('\\');
-    output.push_back(value);
-  }
-  return output;
-}
-
-void CreateSave() {
-  const auto& text = Text(menu.manager);
-  const auto response = AdminRequest(
-      "POST", "/memorial/v1/slots",
-      "{\"displayName\":\"Memorial Save " + std::to_string(menu.saves.size() + 1) + "\"}");
-  if (!response.ok()) {
-    ShowError(response);
-    return;
-  }
-  Popup(text.saves, text.sent);
-  menu.index = 0;
-  ShowSaveList();
-}
-
-void DeleteCurrentSave() {
-  if (menu.saves.empty()) return;
-  const auto& text = Text(menu.manager);
-  const auto& slot = menu.saves[menu.index];
-  const auto body = "{\"confirmDisplayName\":\"" + JsonEscape(slot.name) + "\"}";
-  const auto response = AdminRequest(
-      "DELETE", "/memorial/v1/slots/" + std::to_string(slot.usn), body);
-  if (!response.ok()) {
-    ShowError(response);
-    return;
-  }
-  Popup(text.saves, text.sent);
-  menu.index = 0;
-  ShowSaveList(true);
+void OpenPanel(void* manager) {
+  ShowMemorialPage(Text(manager).locale, panel_queue.Publish());
 }
 
 struct BalanceRefresh {
@@ -876,119 +411,42 @@ BalanceRefresh ResolveBalanceRefresh(void* sgt) {
   return {data, download};
 }
 
-void RemoveAmount(const std::string_view amount) {
-  const auto& text = Text(menu.manager);
-  const auto refresh = ResolveBalanceRefresh(FindClass("", "SGT"));
-  const bool candy = menu.selected_currency == "remove_candy";
-  if (!refresh.data || !refresh.download || (!candy && menu.selected_currency != "remove_chocolate")) {
-    ShowCurrencyList();
-    Popup(text.currency, text.error);
+void RunPanelAction(const MenuSelectionQueue::Selection& command) {
+  const auto action = command.index;
+  auto run = [&](bool ready) { return ExecutePanelAction(command.generation, action, ready); };
+  if (action == Mail) {
+    if (run(true)) pending_mail_refresh = true;
     return;
   }
-  const auto body = std::string("{\"amount\":\"") + std::string(amount) + "\"}";
-  const auto result = AdminRequest("POST", candy ? "/memorial/v1/currency/candy/remove" :
-                                                  "/memorial/v1/currency/chocolate/remove", body);
-  ShowCurrencyList();
-  if (!result.ok()) {
-    Popup(text.currency, result.status == 422 ? text.insufficient : text.error);
-    return;
-  }
-  refresh.Apply();
-  Popup(text.currency, text.sent);
-}
-
-void SendAmount(const std::string_view amount) {
-  if (menu.selected_currency == "remove_candy" || menu.selected_currency == "remove_chocolate") {
-    RemoveAmount(amount);
-    return;
-  }
-  const auto& text = Text(menu.manager);
-  const auto body = std::string("{\"amount\":\"") + std::string(amount) + "\"}";
-  const auto response = AdminRequest("POST", "/memorial/v1/currency/" +
-                                                menu.selected_currency + "/mail", body);
-  if (response.ok()) pending_mail_refresh = true;
-  ShowCurrencyList();
-  response.ok() ? Popup(text.currency, text.sent) : ShowError(response);
-}
-
-void CloseSettings() {
-  currency_amount.Publish();
-  DismissMemorialPage();
-  if (!ResolveTypes()) return;
-  const auto* close = class_get_method(setting_class, "OnUIEventClose", 0);
-  Invoke(close, menu.manager, nullptr);
-  menu.page = Page::Normal;
-}
-
-void Exchange(bool spend_candy) {
-  const auto& text = Text(menu.manager);
+  if (action == Manage) { run(true); return; }
+  if (action == Save) { run(QueuePanelSave()); return; }
   void* sgt = FindClass("", "SGT");
   const auto refresh = ResolveBalanceRefresh(sgt);
+  if (action == Remove) {
+    if (run(refresh.data && refresh.download)) refresh.Apply();
+    return;
+  }
+  if (action != SpendCandy && action != SpendChocolate) return;
+  const bool spend_candy = action == SpendCandy;
   void* quest_class = FindClass("", "GgFollowerQuestManagerSGT");
   void* quest = sgt ? Invoke(class_get_method(sgt, "get_FollowerQuestManager", 0), nullptr, nullptr) : nullptr;
   // Stock SpendCandyCount takes a double; SpendChochoCount takes an int.
   // Both handlers filter by the active condition before raising its progress event.
   const auto* spent = quest_class ? class_get_method(quest_class, spend_candy ?
       "뀆뀌뀏뀆뀂뀆뀋뀎뀇뀇뀇" : "뀌뀌뀆뀆뀌뀊뀉뀋뀉뀐뀌", 1) : nullptr;
-  if (!refresh.data || !refresh.download || !quest || !spent) { Popup(text.assist, text.error); return; }
-  const auto result = AdminRequest("POST", spend_candy ? "/memorial/v1/exchange/candy" :
-                                                        "/memorial/v1/exchange/chocolate");
-  if (!result.ok()) { Popup(text.assist, result.status == 422 ? text.insufficient : text.error); return; }
+  if (!run(refresh.data && refresh.download && quest && spent)) return;
   double candy_spent = 50.0;
   int chocolate_spent = 50;
   void* event_args[] = {spend_candy ? static_cast<void*>(&candy_spent) : static_cast<void*>(&chocolate_spent)};
   Invoke(spent, quest, event_args);
   refresh.Apply();
-  Popup(text.assist, text.sent);
-}
-
-void Dispatch(const int row) {
-  if (row < 0 || row >= 4) return;
-  switch (menu.actions[row]) {
-    case Action::Assist: ShowAssist(); break;
-    case Action::SpendCandy: Exchange(true); break;
-    case Action::SpendChocolate: Exchange(false); break;
-    case Action::Enter: ShowRoot(); break;
-    case Action::Close: CloseSettings(); break;
-    case Action::BackRoot: ShowRoot(); break;
-    case Action::BackMore: ShowMore(); break;
-    case Action::Legacy: menu.index = 0; ShowLegacyArea(); break;
-    case Action::Currency: menu.index = 0; ShowCurrencyList(); break;
-    case Action::More: ShowMore(); break;
-    case Action::Pass: menu.index = 0; menu.seasons.clear(); ShowPassList(); break;
-    case Action::Saves: menu.index = 0; ShowSaveRoot(); break;
-    case Action::SaveList: menu.index = 0; ShowSaveList(); break;
-    case Action::SaveCreate: CreateSave(); break;
-    case Action::SaveDelete: menu.index = 0; ShowSaveList(true); break;
-    case Action::DeleteCurrent: DeleteCurrentSave(); break;
-    case Action::BackSaves: ShowSaveRoot(); break;
-    case Action::About:
-      Popup(Text(menu.manager).menu, Text(menu.manager).about_description);
-      break;
-    case Action::Area1: menu.area = 1; ShowLegacyKind(); break;
-    case Action::Area2: menu.area = 2; ShowLegacyKind(); break;
-    case Action::Costume: menu.kind = "costume"; menu.index = 0; ShowLegacyList(); break;
-    case Action::Guitar: menu.kind = "guitar"; menu.index = 0; ShowLegacyList(); break;
-    case Action::Music: menu.kind = "music"; menu.index = 0; ShowLegacyList(); break;
-    case Action::Previous: Move(-1); break;
-    case Action::Next: Move(1); break;
-    case Action::Select: SelectCurrent(); break;
-    case Action::Amount100: SendAmount("100"); break;
-    case Action::Amount1K: SendAmount("1K"); break;
-    case Action::Amount1A: SendAmount("1A"); break;
-    case Action::Restart: QuitGame(); break;
-    case Action::None: break;
-  }
 }
 
 void ShowHook(void* manager, const void* method) {
   __android_log_print(ANDROID_LOG_INFO, "GGFM", "ui: settings Show manager=%p api=%d", manager, ApiReady());
   original_show(manager, method);
-  menu = {};
-  legacy_selection.Publish();
-  menu.manager = manager;
-  currency_amount.Publish();
-  menu.actions[0] = Action::Enter;
+  panel_queue.Publish();
+  settings_manager = manager;
   PrepareMemorialRows(manager);
   SetRow(manager, AuthObjects(), Text(manager).menu);
   TraceRow(ObjectAt(manager, AuthObjects()[0]), "auth");
@@ -1026,8 +484,8 @@ void MailboxStartHook(void* manager, const void* method) {
 }
 
 void DisableHook(void* manager, const void* method) {
-  legacy_selection.Publish();
-  currency_amount.Publish();
+  panel_queue.Publish();
+  settings_manager = nullptr;
   original_disable(manager, method);
   DismissMemorialPage();
   // Match the tested loader: the mailbox caches its list, so an admin mail
@@ -1054,60 +512,28 @@ void AuthVisibilityHook(void* manager, const void* method) {
   // then selects one from retired publisher state. Keep the memorial entry
   // stable even when that refresh runs after Show() or after account checks.
   PrepareMemorialRows(manager);
-  if (menu.manager == manager) {
+  if (settings_manager == manager) {
     SetRow(manager, AuthObjects(), Text(manager).menu);
   }
 }
 
 void LoginHook(void* manager, const void* method) {
-  if (menu.manager == manager && menu.page == Page::LegacyList) {
-    legacy_selection.Publish();
-    ShowLegacyKind();
-  } else if (menu.manager == manager) Dispatch(0);
+  if (settings_manager == manager) OpenPanel(manager);
   else original_login(manager, method);
 }
 void LogoutHook(void* manager, const void* method) {
-  if (menu.manager == manager) Dispatch(0);
+  if (settings_manager == manager) OpenPanel(manager);
   else original_logout(manager, method);
 }
-void RestoreHook(void* manager, const void* method) {
-  if (menu.manager == manager && menu.page != Page::Normal) Dispatch(1);
-  else original_restore(manager, method);
-}
+void RestoreHook(void* manager, const void* method) { original_restore(manager, method); }
 void HelpHook(void* manager, const void* method) {
-  if (const auto input = currency_amount.Consume()) {
-    if (menu.manager == manager && menu.page == Page::CurrencyAmount && currency_amount.Current(*input)) {
-      SendAmount(input->amount);
-    }
+  if (auto command = panel_queue.Consume()) {
+    if (settings_manager == manager && panel_queue.Current(*command)) RunPanelAction(*command);
     return;
   }
-  if (const auto selected = legacy_selection.Consume()) {
-    // The root uses the same generation-checked queue as item lists so its
-    // fifth entry does not need another stock Unity event or ABI hook.
-    if (menu.page == Page::Root) {
-      if (menu.manager != manager || !legacy_selection.Current(*selected) || selected->index >= 5) return;
-      legacy_selection.Publish();
-      menu.removing = selected->index == 3;
-      constexpr int rows[] = {0, 1, 2, 2, 3};
-      Dispatch(rows[selected->index]);
-      return;
-    }
-    const bool valid_item = (menu.page == Page::LegacyList && selected->index < menu.legacy.size()) ||
-                           (menu.page == Page::CurrencyList && selected->index < menu.currencies.size()) ||
-                           (menu.page == Page::PassList && selected->index < menu.seasons.size());
-    if (menu.manager == manager && valid_item && legacy_selection.Current(*selected)) {
-      menu.index = selected->index;
-      SelectCurrent();
-    }
-    return;  // Stale list events must not become an unrelated menu action.
-  }
-  if (menu.manager == manager && menu.page != Page::Normal) Dispatch(2);
-  else original_help(manager, method);
+  original_help(manager, method);
 }
-void PrivacyHook(void* manager, const void* method) {
-  if (menu.manager == manager && menu.page != Page::Normal) Dispatch(3);
-  else original_privacy(manager, method);
-}
+void PrivacyHook(void* manager, const void* method) { original_privacy(manager, method); }
 }  // namespace
 
 void NotifyShopDetail(void* purchase) {
@@ -1122,11 +548,7 @@ void NotifyShopDetail(void* purchase) {
 }
 
 bool QueueLegacySelection(std::uint32_t generation, int index) {
-  return legacy_selection.Queue(generation, index);
-}
-
-bool QueueCurrencyAmount(std::uint32_t generation, std::string_view amount) {
-  return currency_amount.Queue(generation, amount);
+  return index >= 0 && index <= static_cast<int>(Save) && panel_queue.Queue(generation, index);
 }
 
 bool InitializeMemorialUiApi(void* il2cpp_handle, const std::uintptr_t il2cpp_base) {

@@ -49,6 +49,14 @@ bool UpgradeFollower(void* manager, int id, int count, bool option1, bool option
 }
 }  // namespace
 
+bool QueuePanelSave() {
+  if (!get_manager || !upload || GetRequestContext().usn <= 0) return false;
+  auto* manager = get_manager(nullptr);
+  if (!manager) return false;
+  upload(manager, 1, nullptr, nullptr, false, false, true, nullptr);
+  return true;
+}
+
 bool InitializeClientSave(std::uintptr_t il2cpp_base) {
   for (const auto& dependency : kGeneratedDependencies) {
     if (dependency.name == "gameplay.save.manager")

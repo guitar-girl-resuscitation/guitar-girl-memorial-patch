@@ -55,14 +55,6 @@ Java_org_guitargirlresuscitation_memorial_MemorialNative_queueLegacySelection(
   return ggfm::QueueLegacySelection(static_cast<std::uint32_t>(generation), index);
 }
 
-extern "C" JNIEXPORT jboolean JNICALL
-Java_org_guitargirlresuscitation_memorial_MemorialNative_queueCurrencyAmount(
-    JNIEnv* env, jclass, jlong generation, jstring amount) {
-  if (generation <= 0 || generation > UINT32_MAX || amount == nullptr ||
-      env->GetStringLength(amount) > 64) return JNI_FALSE;
-  return ggfm::QueueCurrencyAmount(static_cast<std::uint32_t>(generation), Utf8(env, amount));
-}
-
 extern "C" JNIEXPORT jint JNICALL
 Java_org_guitargirlresuscitation_memorial_MemorialNative_startServer(
     JNIEnv* env, jclass, jstring data_dir, jobject assets,

@@ -44,9 +44,11 @@ final class MemorialLifecycle implements Application.ActivityLifecycleCallbacks 
         if (activity.getClass().getName().equals("com.google.firebase.MessagingUnityPlayerActivity")) {
             gameActivity = new WeakReference<>(activity);
             LilyNotifications.foreground(true);
+            GameLog.attach(activity);
         }
     }
     @Override public void onActivityPaused(Activity activity) {
+        if (gameActivity.get()==activity) GameLog.detach();
         RuntimeJournal.event("activity paused " + activity.getClass().getSimpleName());
     }
     @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
