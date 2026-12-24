@@ -94,10 +94,14 @@ def publish(directory, tag):
     assets = sorted(directory.glob("*.zip"))
     if not assets:
         raise SystemExit("no compiled artifacts")
+    by_kind = {}
     for archive in assets:
-        verify_archive(archive, commit)
+        metadata = verify_archive(archive, commit)
+        by_kind[metadata["kind"]] = archive
         if archive.with_suffix(".zip.sha256").read_text(encoding="ascii").split()[0] != digest(archive):
             raise SystemExit("archive checksum mismatch")
+    from sync_server import verified_marker
+    server_marker = verified_marker(by_kind)
     flags = []
     if tag == "nightly":
         # Obsolete queued runs must never replace the current Nightly.
@@ -117,7 +121,7 @@ def publish(directory, tag):
         flags = ["--verify-tag"]
     notes = ("Unofficial preservation tooling. No game package, game assets, "
              "decompiled code, saves or signing keys are included.\n\n"
-             f"Exact source: {commit}\nEach archive includes a file-level SHA-256 manifest. "
+             f"Exact source: {commit}\n{server_marker}\nEach archive includes a file-level SHA-256 manifest. "
              "Obtain the original game separately; these archives are not installable game packages.")
     subprocess.run(["gh", "release", "create", tag, "--repo", repo, "--target", commit,
                     "--title", "Nightly" if tag == "nightly" else tag, "--notes", notes,

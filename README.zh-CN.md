@@ -90,6 +90,8 @@ python tools/build_runtime.py --sdk "$ANDROID_HOME" --java-home "$JAVA_HOME" --s
 
 main 构建成功后替换唯一 Nightly，标签发布版本化 Release。为保证可复现，记录准确提交、产物摘要和依赖信息。
 
+**Check Server Nightly** 每 10 分钟检查一次 Server 的公开发布，也可手动运行。Server 提交或发布 ID 变化时，它会触发 Patch 主分支的 **Build and release**。两个 Android 架构必须内置同一版 Server 才能发布。检查仅使用 Patch 本仓库的工作流令牌，无需配置跨仓库密钥。GitHub 的定时任务可能延迟。
+
 ## 进一步阅读
 
 - [运行时集成与构建契约](docs/RUNTIME.md)

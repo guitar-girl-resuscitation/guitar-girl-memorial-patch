@@ -90,6 +90,8 @@ Changes to client persistence must preserve USN isolation, including Gallery, tu
 
 Successful main builds replace the single Nightly release; tags produce versioned releases. Preserve the exact commit, artifact digest and dependency record for reproducible packages.
 
+**Check Server Nightly** checks the public Server release every ten minutes and can also be run manually. When the Server commit or release ID changes, it starts **Build and release** on Patch main. Both Android architectures must embed the same Server release before publication. The check uses Patch's own workflow token and requires no cross-repository secret. GitHub may delay scheduled runs.
+
 ## Further reading
 
 - [Runtime integration and build contracts](docs/RUNTIME.md)
