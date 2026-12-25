@@ -29,6 +29,8 @@ void Barrier(void* owner, void** slot, void* value) {
 }
 auto string_new_utf16 = NewString;
 auto popup_clear = Barrier;
+int presence_checks = 0;
+void SamplePresenceOnUnityThread() { ++presence_checks; }
 #include "runtime_wrappers.inc"
 
 void Assign(Il2CppString& s, std::u16string_view value) {
@@ -85,6 +87,7 @@ int main() {
     assert(!plain_label_context.owner);
   }
   assert(allocations == 2 && writes == 2);
+  assert(presence_checks == 2);
   label.encoding = true;
   ProcessLabelText(&label, false, true, nullptr);
   assert(measured == u"a long[-][ff]..." && allocations == 2);
