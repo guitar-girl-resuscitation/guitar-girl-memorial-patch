@@ -447,7 +447,7 @@ public class MemorialStartupActivity extends Activity {
         settings.addView(reminders);
         if (DiscordPresence.applicationId(this) != 0) {
             settings.addView(preference("Discord Rich Presence", PresenceText.hint(locale),
-                    DiscordPresence.KEY, false));
+                    DiscordPresence.KEY, DiscordPresence.DEFAULT_ENABLED));
         }
         ScrollView extensionScroll = new ScrollView(this);
         extensionScroll.addView(extensionArea);

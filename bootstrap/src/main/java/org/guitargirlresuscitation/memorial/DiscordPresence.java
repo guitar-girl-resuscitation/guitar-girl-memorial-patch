@@ -22,6 +22,8 @@ final class DiscordPresence implements Runnable {
     private static native void stop();
 
     static final String KEY = "discord_presence";
+    // Only the optional APK carries the marker. A saved off choice wins on updates.
+    static final boolean DEFAULT_ENABLED = true;
     private static DiscordPresence current;
     private static long since;
     private static byte[] logo = new byte[0];
@@ -47,7 +49,7 @@ final class DiscordPresence implements Runnable {
 
     static void resume(Activity activity) {
         if (current != null || !activity.getSharedPreferences("ggfm_startup_options",0)
-                .getBoolean(KEY,false)) return;
+                .getBoolean(KEY, DEFAULT_ENABLED)) return;
         long id = applicationId(activity);
         if (id == 0) return;
         try {
