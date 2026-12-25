@@ -34,6 +34,7 @@ final class MemorialNative {
     }
     private static native int installRetiredNativeSdkHooks();
     static native int installRuntimeHooks(boolean firebaseOnlyDiagnostic);
+    static native boolean configureEvents(boolean enabled, int story);
     static native void setPassAnchor(long day, int season);
     static native String drainServerLogs();
     static native String startupBanner(int columns);

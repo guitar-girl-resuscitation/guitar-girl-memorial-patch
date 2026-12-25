@@ -8,6 +8,7 @@
 #include "ggfm/runtime.hpp"
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <cstdio>
@@ -16,6 +17,41 @@
 
 namespace ggfm {
 namespace {
+// -1 disables event intros; 0 delegates the calendar and regional checks to Unity.
+// Only this game's per-row eligibility check is affected, never the clock.
+std::atomic<int> intro_mode{-1};
+std::atomic<unsigned> known_groups{0};
+constexpr unsigned StoryGroups(int event) {
+  // 8.0.0 EventMessenger: birthday (1), Christmas (2..6), Lunar New Year (7..9).
+  return event == 1 ? 0x002u : event == 2 ? 0x07cu : event == 3 ? 0x380u : 0;
+}
+using PickGroup = int (*)(void*, int, const void*);
+PickGroup stock_group = nullptr;
+int EventGroup(void* table, int event, const void* method) {
+  int selected = stock_group(table, event, method);
+  if (intro_mode.load() != 0) return selected;
+  const auto eligible = StoryGroups(event) & known_groups.load();
+  if (!eligible) return selected;
+  // Stock selects uniformly across every script, including unseen contacts.
+  // Re-draw within this event, with a bounded fallback for a single candidate.
+  for (int i = 0; i < 32; ++i) {
+    if (selected >= 1 && selected <= 9 && (eligible & (1u << selected))) return selected;
+    selected = stock_group(table, event, method);
+  }
+  return __builtin_ctz(eligible);
+}
+using IntroCheck = bool (*)(void*, const void*);
+IntroCheck stock_intro = nullptr;
+bool EventIntro(void* row, const void* method) {
+  const int mode = intro_mode.load();
+
+  if (mode < 0 || !row) return false;
+  int id = 0;
+  // EventMessengerList's first managed field is its Int32 ID on both ABIs.
+  std::memcpy(&id, static_cast<const char*>(row) + 2 * sizeof(void*), sizeof(id));
+  if (mode > 0) return id == mode;
+  return (StoryGroups(id) & known_groups.load()) != 0 && stock_intro(row, method);
+}
 extern "C" int32_t ggfm_ch3_guest_bonus(int64_t, uint32_t, int32_t, int32_t);
 using PreviewStage = void (*)(void*, const void*);
 using GuestScore = int (*)(void*, int, const void*);
@@ -380,6 +416,11 @@ void ShowGuideWithCommittedProgress(void* panel, void* quest, const void* method
 }
 }  // namespace
 
+void SetEventIntro(int mode, unsigned groups) {
+  known_groups.store(groups);
+  intro_mode.store(mode);
+}
+
 bool InitializeGameplayCompatibility(const std::uintptr_t il2cpp_base) {
   for (const auto& dependency : kGeneratedDependencies) {
     if (dependency.name == "gameplay.music.createLevelOne")
@@ -438,6 +479,10 @@ HookBinding ResolveGameplayCompatibilityHook(std::string_view name) {
   if (name == "gameplay.music.auditBinding")
     return {reinterpret_cast<void*>(AuditMusicBinding),
             reinterpret_cast<void**>(&original_bind_music)};
+  if (name == "gameplay.events.group")
+    return {reinterpret_cast<void*>(EventGroup), reinterpret_cast<void**>(&stock_group)};
+  if (name == "gameplay.events.intro")
+    return {reinterpret_cast<void*>(EventIntro), reinterpret_cast<void**>(&stock_intro)};
   if (name == "gameplay.pass.setWindow")
     return {reinterpret_cast<void*>(DailyPassWindow),
             reinterpret_cast<void**>(&original_set_window)};

@@ -32,6 +32,10 @@ final class PanelGlyph extends Drawable {
                     if(i==0)path.moveTo(x,y);else path.lineTo(x,y);
                 }
                 path.close();break;
+            case 3:
+                c.drawRect(3,5,21,21,p);c.drawLine(3,10,21,10,p);
+                c.drawLine(8,2,8,7,p);c.drawLine(16,2,16,7,p);
+                path.moveTo(8,15);path.lineTo(11,18);path.lineTo(16,13);break;
             default:
                 path.moveTo(3,3);path.lineTo(17,3);path.lineTo(21,7);path.lineTo(21,21);path.lineTo(3,21);path.close();
                 c.drawRect(7,3,15,9,p);c.drawRect(7,14,17,21,p);

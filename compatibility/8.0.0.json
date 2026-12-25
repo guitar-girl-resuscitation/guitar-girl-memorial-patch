@@ -42,6 +42,8 @@
     {"name":"gameplay.ch3.preview","rva":"0x221FF0C","prologue":"FFC302D1E923046DFD7B05A9FC6F06A9"},
     {"name":"gameplay.ch3.guestScore","rva":"0x1DCD2B8","prologue":"FE57BEA9F44F01A9D5260190F303012A"},
     {"name":"ui.exit.confirm","rva":"0x1CF5AB0","prologue":"FE0F1DF8F65701A9F44F02A9942D0190"},
+    {"name":"gameplay.events.intro","rva":"0x1DE14A4","prologue":"FF4301D1FE1300F9F65703A9F44F04A9"},
+    {"name":"gameplay.events.group","rva":"0x1F764A8","prologue":"FE57BEA9F44F01A995190190F303012A"},
     {"name":"ui.sceneStep","rva":"0x1D00608","prologue":"FE0F1DF8F65701A9F44F02A9362D01B0"},
     {"name":"ui.label.processText","rva":"0x1F2A164","prologue":"FF4302D1EC0B00FDEBAB016DE9A3026D"},
     {"name":"ui.label.wrapText","rva":"0x1F9E124","prologue":"FF4305D1EF3B0B6DED330C6DEB2B0D6D"},

@@ -42,6 +42,12 @@ final class MemorialLifecycle implements Application.ActivityLifecycleCallbacks 
     @Override public void onActivityResumed(Activity activity) {
         RuntimeJournal.event("activity resumed " + activity.getClass().getSimpleName());
         if (activity.getClass().getName().equals("com.google.firebase.MessagingUnityPlayerActivity")) {
+            // Opening the launcher or failing bootstrap must not skip the first intro.
+            // Keep this separate from fast_start so a manual choice always wins.
+            android.content.SharedPreferences prefs = activity.getSharedPreferences("ggfm_startup_options", 0);
+            if (!prefs.getBoolean("unity_started", false)) {
+                prefs.edit().putBoolean("unity_started", true).apply();
+            }
             gameActivity = new WeakReference<>(activity);
             LilyNotifications.foreground(true);
             GameLog.attach(activity);

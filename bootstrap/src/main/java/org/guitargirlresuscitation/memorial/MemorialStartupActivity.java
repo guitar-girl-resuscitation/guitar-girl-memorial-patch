@@ -58,14 +58,15 @@ public class MemorialStartupActivity extends Activity {
     private Button startButton;
     private Switch fastStartSwitch;
     private Switch reminders;
+    private static final int SETTINGS = 2, ABOUT = 3;
     private LauncherSlots slots;
     private boolean syncingReminders;
     private static final int ALLOW_REMINDERS = 9741;
     private boolean fastStart;
     private SaveTransferController saveTransfer;
     private UpdateController updates;
-    private final View[] launcherPages = new View[3];
-    private final Button[] navigation = new Button[3];
+    private final View[] launcherPages = new View[4];
+    private final Button[] navigation = new Button[launcherPages.length];
     private Words words;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final SpannableStringBuilder visibleLog = new SpannableStringBuilder();
@@ -399,30 +400,41 @@ public class MemorialStartupActivity extends Activity {
         guidance.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         if (cfg.fontScale > 1.4f && cfg.screenHeightDp < 660) guidance.setVisibility(View.GONE);
         home.addView(guidance);
-        fastStart = getSharedPreferences("ggfm_startup_options", MODE_PRIVATE).getBoolean("fast_start", false);
-        fastStartSwitch = new Switch(this);
-        fastStartSwitch.setText(TerminalText.fastStartLabel(Locale.getDefault()));
-        fastStartSwitch.setTextColor(Color.rgb(218, 238, 220));
-        fastStartSwitch.setTextSize(13);
-        fastStartSwitch.setMinHeight(ui.dp(48));
-        fastStartSwitch.setSwitchPadding(smallPad);
-        fastStartSwitch.setThumbTintList(new android.content.res.ColorStateList(
-                new int[][]{{android.R.attr.state_checked}, {}},
-                new int[]{LauncherStyle.PINK, LauncherStyle.MUTED}));
-        fastStartSwitch.setTrackTintList(android.content.res.ColorStateList.valueOf(0xff5d5068));
-        fastStartSwitch.setChecked(fastStart);
+        android.content.SharedPreferences prefs = getSharedPreferences("ggfm_startup_options", MODE_PRIVATE);
+        Locale system = Locale.getDefault();
+        String locale = system.getLanguage();
+        if ("zh".equals(locale)) locale = ("Hant".equals(system.getScript()) ||
+                java.util.Arrays.asList("TW","HK","MO").contains(system.getCountry())) ? "zh-Hant" : "zh-Hans";
+        if ("in".equals(locale)) locale="id";
+        final org.json.JSONObject copy;
+        try {
+            copy = new org.json.JSONObject(PanelStrings.get(locale));
+        } catch (org.json.JSONException invalid) {
+            throw new IllegalStateException("Invalid launcher localization", invalid);
+        }
+
+        boolean played = prefs.getBoolean("unity_started", false);
+        fastStart = prefs.getBoolean("fast_start", played);
+        String quickTitle = TerminalText.fastStartLabel(system);
+        fastStartSwitch = ui.option(quickTitle, copy.optString(!played && !prefs.contains("fast_start")
+                ? "firstIntro" : "introHint"), fastStart);
         fastStartSwitch.setOnCheckedChangeListener((button, checked) -> {
             fastStart = checked;
-            getSharedPreferences("ggfm_startup_options", MODE_PRIVATE).edit().putBoolean("fast_start", checked).apply();
+            prefs.edit().putBoolean("fast_start", checked).apply();
+            ui.optionText(fastStartSwitch, quickTitle, copy.optString("introHint"));
         });
-        reminders = new Switch(this);
-        reminders.setText(LauncherGuide.text(LauncherGuide.NOTIFY));
-        reminders.setTextColor(LauncherStyle.INK);
-        reminders.setTextSize(13);
-        reminders.setMinHeight(ui.dp(48));
-        reminders.setSwitchPadding(smallPad);
-        reminders.setThumbTintList(fastStartSwitch.getThumbTintList());
-        reminders.setTrackTintList(fastStartSwitch.getTrackTintList());
+        home.addView(fastStartSwitch);
+
+        ScrollView settingsScroll = new ScrollView(this);
+        LinearLayout settings = new LinearLayout(this);
+        settings.setOrientation(LinearLayout.VERTICAL);
+        settingsScroll.addView(settings);
+        launcherPages[SETTINGS] = settingsScroll;
+        settingsScroll.setVisibility(View.GONE);
+        pageHost.addView(settingsScroll, new LinearLayout.LayoutParams(-1, -1));
+        settings.addView(ui.heading(copy.optString("gameSettings")));
+        settings.addView(preference(copy.optString("eventsToggle"), copy.optString("calendarHint"), "events", true));
+        reminders = ui.option(LauncherGuide.text(LauncherGuide.NOTIFY), copy.optString("lilyHint"), false);
         reminders.setOnCheckedChangeListener((v,on) -> {
             if (syncingReminders) return;
             if (!on || LilyNotifications.permitted(this)) {
@@ -432,38 +444,7 @@ public class MemorialStartupActivity extends Activity {
             } else notificationSettings();
             syncReminders();
         });
-        if (cfg.screenWidthDp >= 360 && cfg.fontScale <= 1.1f &&
-                (Locale.getDefault().getLanguage().matches("zh|ko|ja|en"))) {
-            LinearLayout options = new LinearLayout(this);
-            options.setGravity(Gravity.CENTER_VERTICAL);
-            fastStartSwitch.setPadding(0,0,smallPad,0);
-            options.addView(fastStartSwitch,new LinearLayout.LayoutParams(0,-2,1));
-            options.addView(reminders,new LinearLayout.LayoutParams(0,-2,1));
-            home.addView(options);
-        } else {
-            home.addView(fastStartSwitch);
-            home.addView(reminders);
-        }
-        Switch liveLog = new Switch(this);
-        Locale system = Locale.getDefault();
-        String locale = system.getLanguage();
-        if ("zh".equals(locale)) locale = ("Hant".equals(system.getScript()) ||
-                java.util.Arrays.asList("TW","HK","MO").contains(system.getCountry())) ? "zh-Hant" : "zh-Hans";
-        if ("in".equals(locale)) locale="id";
-        try {
-            org.json.JSONObject copy = new org.json.JSONObject(PanelStrings.get(locale));
-            liveLog.setText(copy.getString("logs"));
-            liveLog.setContentDescription(copy.getString("logs")+" · "+copy.getString("logHint"));
-        } catch (org.json.JSONException invalid) { liveLog.setText("Live log"); }
-        liveLog.setTextColor(LauncherStyle.INK);
-        liveLog.setMinHeight(ui.dp(48));
-        liveLog.setThumbTintList(fastStartSwitch.getThumbTintList());
-        liveLog.setTrackTintList(fastStartSwitch.getTrackTintList());
-        liveLog.setSwitchPadding(smallPad);
-        liveLog.setChecked(GameLog.enabled(this));
-        liveLog.setOnCheckedChangeListener((button,enabled)->getSharedPreferences("ggfm_startup_options",
-                MODE_PRIVATE).edit().putBoolean("game_log",enabled).apply());
-        home.addView(liveLog);
+        settings.addView(reminders);
         ScrollView extensionScroll = new ScrollView(this);
         extensionScroll.addView(extensionArea);
         LinearLayout.LayoutParams extensionParams = new LinearLayout.LayoutParams(
@@ -479,7 +460,7 @@ public class MemorialStartupActivity extends Activity {
         homeUpdate.setGravity(Gravity.CENTER_VERTICAL);
         homeUpdate.setMinHeight(ui.dp(48));
         homeUpdate.setVisibility(View.GONE);
-        homeUpdate.setOnClickListener(view -> selectLauncherPage(2));
+        homeUpdate.setOnClickListener(view -> selectLauncherPage(ABOUT));
         home.addView(homeUpdate);
 
         startButton = ui.action(startAction(Locale.getDefault()), null);
@@ -499,7 +480,7 @@ public class MemorialStartupActivity extends Activity {
         about.setOrientation(LinearLayout.VERTICAL);
         ScrollView aboutScroll = new ScrollView(this);
         aboutScroll.addView(about);
-        launcherPages[2] = aboutScroll;
+        launcherPages[ABOUT] = aboutScroll;
         aboutScroll.setVisibility(View.GONE);
         pageHost.addView(aboutScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         TextView updateStatus = launcherLabel("", smallPad);
@@ -521,27 +502,13 @@ public class MemorialStartupActivity extends Activity {
         support.setEnabled(updates.hasSource());
 
         about.addView(launcherLabel(LauncherGuide.text(LauncherGuide.UPDATE), smallPad));
-        Switch automatic = new Switch(this);
-        automatic.setText(LauncherText.get(LauncherText.AUTO));
-        automatic.setTextColor(Color.rgb(218, 238, 220));
-        automatic.setChecked(getSharedPreferences("ggfm_startup_options", MODE_PRIVATE).getBoolean("check_updates", true));
-        automatic.setOnCheckedChangeListener((button, checked) ->
-            getSharedPreferences("ggfm_startup_options", MODE_PRIVATE).edit().putBoolean("check_updates", checked).apply());
-        automatic.setMinHeight(ui.dp(48));
-        automatic.setSwitchPadding(smallPad);
-        about.addView(automatic);
-        Switch counts = new Switch(this);
-        counts.setText(LauncherGuide.text(LauncherGuide.DAILY));
-        counts.setTextColor(LauncherStyle.INK);
-        counts.setMinHeight(ui.dp(48));
-        counts.setSwitchPadding(smallPad);
-        counts.setEnabled(updates.hasSource());
-        counts.setChecked(updates.hasSource() && getSharedPreferences("ggfm_startup_options", MODE_PRIVATE)
-                .getBoolean("daily_starts",true));
-        counts.setOnCheckedChangeListener((button,checked) -> getSharedPreferences("ggfm_startup_options", MODE_PRIVATE)
-                .edit().putBoolean("daily_starts",checked).apply());
-        about.addView(counts);
-        automatic.setPadding(0, 0, 0, smallPad);
+        if (updates.hasSource()) {
+            settings.addView(ui.heading(copy.optString("networkSettings")));
+            settings.addView(preference(LauncherText.get(LauncherText.AUTO), copy.optString("updateHint"), "check_updates", true));
+            settings.addView(preference(LauncherGuide.text(LauncherGuide.DAILY), copy.optString("reportHint"), "daily_starts", true));
+        }
+        settings.addView(ui.heading(copy.optString("diagnosticsSettings")));
+        settings.addView(preference(copy.optString("logs"), copy.optString("logHint"), "game_log", GameLog.enabled(this)));
         about.addView(ui.heading(LauncherGuide.text(LauncherGuide.COMMUNITY)));
         about.addView(ui.action("Discord   /   GitHub",v -> community(false)));
         about.addView(support);
@@ -554,10 +521,11 @@ public class MemorialStartupActivity extends Activity {
         }
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < navigation.length; i++) {
             final int page = i;
-            navigation[i] = ui.action(LauncherText.get(i == 2 ? LauncherText.SHORT_ABOUT : i),
-                    view -> selectLauncherPage(page));
+            String title = i == SETTINGS ? copy.optString("settings")
+                    : LauncherText.get(i == ABOUT ? LauncherText.SHORT_ABOUT : i);
+            navigation[i] = ui.action(title, view -> selectLauncherPage(page));
             navigation[i].setGravity(Gravity.CENTER);
             navigation[i].setPadding(0, ui.dp(8), 0, ui.dp(8));
             navigation[i].setTextSize(12);
@@ -588,6 +556,13 @@ public class MemorialStartupActivity extends Activity {
         label.setTextColor(LauncherStyle.MUTED);
         label.setPadding(padding, padding, padding, padding);
         return label;
+    }
+
+    private Switch preference(String title, String hint, String key, boolean initial) {
+        android.content.SharedPreferences prefs = getSharedPreferences("ggfm_startup_options", MODE_PRIVATE);
+        Switch control = ui.option(title, hint, prefs.getBoolean(key, initial));
+        control.setOnCheckedChangeListener((button, checked) -> prefs.edit().putBoolean(key, checked).apply());
+        return control;
     }
 
     private void selectLauncherPage(int selected) {
@@ -624,7 +599,7 @@ public class MemorialStartupActivity extends Activity {
         startButton.setEnabled(false);
         fastStartSwitch.setEnabled(false);
         fastStartSwitch.setVisibility(View.GONE);
-        reminders.setVisibility(View.GONE);
+        navigation[SETTINGS].setEnabled(false);
         guidance.setVisibility(View.GONE);
         ui.surface(startButton, LauncherStyle.PANEL, LauncherStyle.MINT);
         startButton.setTextColor(LauncherStyle.MINT);
@@ -721,6 +696,14 @@ public class MemorialStartupActivity extends Activity {
 
             startupStage = "admin/lifecycle";
             append("admin: initializing authenticated local client and lifecycle");
+            android.content.SharedPreferences prefs = getSharedPreferences("ggfm_startup_options",MODE_PRIVATE);
+            boolean enabled = prefs.getBoolean("events",true);
+            String sessionReply=MemorialAdminClient.request("GET","/memorial/v1/session","",0);
+            String storyKey=sessionReply.startsWith("200\n") ? "story/"+new org.json.JSONObject(sessionReply.substring(4)).getLong("usn") : null;
+            int story=storyKey==null?0:prefs.getInt(storyKey,0);
+            boolean configured=MemorialNative.configureEvents(enabled,story);
+            if(storyKey!=null && story!=0 && configured)prefs.edit().remove(storyKey).commit();
+            append("events: enabled="+enabled+" story="+story+" calendar="+configured);
             String passReply = MemorialAdminClient.request("GET", "/memorial/v1/star-pass", "", 0);
             if (passReply.startsWith("200\n")) {
                 org.json.JSONObject pass = new org.json.JSONObject(passReply.substring(4));

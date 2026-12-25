@@ -1,4 +1,5 @@
 #include "ggfm/admin_bridge.hpp"
+#include "ggfm/gameplay_compat.hpp"
 #include "ggfm/local_transport.hpp"
 #include "ggfm/memorial_ui.hpp"
 #include "ggfm/runtime.hpp"
@@ -8,6 +9,7 @@
 #include <android/log.h>
 #include <jni.h>
 
+#include <charconv>
 #include <cstdint>
 #include <cstring>
 #include <vector>
@@ -96,6 +98,20 @@ Java_org_guitargirlresuscitation_memorial_MemorialNative_startServer(
   if (!ggfm::SetActiveUsnOnce(usn)) return -15;
   ggfm::StartupTrace("native.context ready");
   return 0;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_guitargirlresuscitation_memorial_MemorialNative_configureEvents(
+    JNIEnv*, jclass, jboolean enabled, jint story) {
+
+  const auto result = ggfm::AdminRequest("POST", enabled
+      ? "/memorial/v1/calendar/start/1" : "/memorial/v1/calendar/start/0");
+  unsigned groups = 0;
+  const auto* end = result.body.data() + result.body.size();
+  const auto parsed = std::from_chars(result.body.data(), end, groups);
+  const bool ok = result.ok() && parsed.ec == std::errc{} && parsed.ptr == end;
+  ggfm::SetEventIntro(ok && enabled ? (story >= 1 && story <= 3 ? story : 0) : -1, groups);
+  return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT void JNICALL

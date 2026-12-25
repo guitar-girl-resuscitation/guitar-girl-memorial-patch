@@ -40,12 +40,13 @@ final class MemorialPanel {
     private final java.util.Map<String,Bitmap> icons=new java.util.HashMap<>();
     private final AtomicReference<Job> job=new AtomicReference<>();
     private JSONArray items=new JSONArray(), slots=new JSONArray(), seasons=new JSONArray();
-    private JSONObject wallet=new JSONObject();
+    private JSONObject wallet=new JSONObject(),calendar=new JSONObject();
+    private long activeUsn;
     private int tab, area=1, category, mode, coin=4, selectedPass;
     private boolean only, help, busy, loading, pendingSlot;
     private String notice="";
     private AlertDialog confirm;
-    private final int[] positions=new int[4];
+    private final int[] positions=new int[5];
 
     static void rememberPass(int pass){ initialPass=pass; }
 
@@ -186,19 +187,21 @@ final class MemorialPanel {
             try {
                 JSONArray list=new JSONArray(read("legacy-items")), saves=new JSONArray(read("slots"));
                 JSONObject pass=new JSONObject(read("star-pass")), funds=new JSONObject(read("balances"));
+                JSONObject schedule=new JSONObject(read("calendar"));
                 if(first){
                     for(int i=0;i<list.length();i++)icon(iconKey(list.getJSONObject(i)));
                     for(int i=0;i<6;i++)icon(CurrencyText.KEYS[i]);
                 }
                 main.post(()->{
                     if(current!=this)return;
-                    loading=false;busy=false;items=list;slots=saves;wallet=funds;
+                    loading=false;busy=false;items=list;slots=saves;wallet=funds;calendar=schedule;
                     seasons=pass.optJSONArray("seasons");if(seasons==null)seasons=new JSONArray();
                     selectedPass=pass.optInt("activeSeason");
                     if(initialPass==0)initialPass=selectedPass;
                     pendingSlot=false;
                     for(int i=0;i<slots.length();i++){
                         JSONObject slot=slots.optJSONObject(i);
+                        if(slot.optBoolean("active"))activeUsn=slot.optLong("usn");
                         if(slot.optBoolean("active"))identity.setText(slot.optString("displayName")+" · Lily Lv."+slot.optLong("lilyLevel"));
                         pendingSlot|=slot.optBoolean("pending");
                     }
@@ -232,9 +235,9 @@ final class MemorialPanel {
                 .hideSoftInputFromWindow(focus.getWindowToken(),0);
         tools.setPadding(dp(12),0,dp(12),0);tools.removeAllViews();rows.removeAllViews();nav.removeAllViews();
         while(footer.getChildCount()>1)footer.removeViewAt(1);
-        String[] names={t("items"),t("resources"),t("seasons"),t("files")};
+        String[] names={t("items"),t("resources"),t("seasons"),t("events"),t("files")};
         nav.setBaselineAligned(false);
-        for(int i=0;i<4;i++){
+        for(int i=0;i<names.length;i++){
             int n=i;
             TextView v=key(names[i],()->{
                 if(!help)positions[tab]=scroll.getScrollY();
@@ -258,6 +261,7 @@ final class MemorialPanel {
                 next=seasons.optInt((i+1)%seasons.length());
             hint=t("live")+" "+initialPass+"   /   "+t("tomorrow")+" "+next;
         }
+        else if(tab==3){events();hint=t("eventHint");}
         else {saveList();hint=t("manage");}
         if(restart){
             footer.addView(button(t("restartNow"),()->saveThen(null)));
@@ -380,6 +384,53 @@ final class MemorialPanel {
             public void afterTextChanged(Editable s){validate.run();}
         });
         validate.run();
+    }
+
+    private void events(){
+        if(!calendar.optBoolean("enabled")){note(t("eventsOff"));return;}
+        heading(t("calendar"));
+        int selected=calendar.optInt("selected");
+        JSONArray list=calendar.optJSONArray("groups");
+        for(int i=0;list!=null && i<list.length();i++){
+            JSONObject item=list.optJSONObject(i);
+            int id=item.optInt("id");
+            String title=t("calendar"+id);
+            boolean live=item.optBoolean("active");
+            String detail=item.optInt("claimed")+" / "+item.optInt("count");
+            if(id==selected)detail+="  ·  "+t("live");
+            if(live && item.optBoolean("advance"))
+                row(title,detail,null,button(t("advance"),()->calendarAction(title,"advance/"+id)));
+            else if(!live)row(title,detail,null,button(t("trigger"),()->calendarAction(title,"select/"+id)));
+            else row(title,detail,null,mark(item.optBoolean("ready")?t("claimable"):"✓",MINT));
+        }
+        rows.addView(button(t("restoreEvents"),()->calendarAction(t("restoreEvents"),"restore/0")));
+        heading(t("stories"));
+        for(int i=1;i<=3;i++){
+            int story=i;
+            String title=t("story"+i);
+            row(title,"",null,button(t("trigger"),()->ask(title,t("storyConfirm"),()->saveThen(()->{
+                if(activeUsn<=0){failedSave();return;}
+                busy=true;
+                reader.execute(()->{
+                    boolean ready=MemorialNative.prepareShutdown()==0 && a.getSharedPreferences("ggfm_startup_options",
+                        Activity.MODE_PRIVATE).edit().putInt("story/"+activeUsn,story).commit();
+                    restartAfterEvent(ready);
+                });
+            }))));
+        }
+    }
+
+    private void calendarAction(String title,String path){
+        ask(title,t("calendarConfirm"),()->saveThen(()->submit(MANAGE,"POST","calendar/"+path,"",t("waiting"))));
+    }
+
+    private void restartAfterEvent(boolean ok){
+        main.post(()->{
+            if(current!=this)return;
+            if(ok)try{MemorialRestartActivity.begin(a);return;}
+            catch(RuntimeException e){logTrace("event restart failed");}
+            busy=false;status.setText(t("error"));
+        });
     }
 
     private void passes(){
@@ -538,6 +589,10 @@ final class MemorialPanel {
         }
         String response=seq==0?"599":MemorialAdminClient.request(j.verb,"/memorial/v1/"+j.path,j.json,seq);
         boolean ok=response.startsWith("2");
+        if(ok && j.path.startsWith("calendar/")){
+            reader.execute(()->p.restartAfterEvent(MemorialNative.prepareShutdown()==0));
+            return true;
+        }
         main.post(()->{
             if(current!=p)return;
             p.notice=ok?j.success:p.t(response.startsWith("422")?"insufficient":response.startsWith("409")?"owned":"error");

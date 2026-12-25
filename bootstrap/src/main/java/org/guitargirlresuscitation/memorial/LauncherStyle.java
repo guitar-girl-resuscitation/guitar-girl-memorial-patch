@@ -61,6 +61,38 @@ final class LauncherStyle {
         return b;
     }
 
+    android.widget.Switch option(String title, String hint, boolean checked) {
+        android.widget.Switch control = new android.widget.Switch(context);
+        control.setSingleLine(false);
+        control.setTextSize(15);
+        control.setTextColor(INK);
+        control.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        control.setMinHeight(dp(64));
+        control.setPadding(dp(14),dp(11),dp(14),dp(11));
+        control.setSwitchPadding(dp(12));
+        control.setThumbTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}}, new int[]{PINK, MUTED}));
+        control.setTrackTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}}, new int[]{0xff9c4767,0xff5d5068}));
+        control.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),
+                new android.graphics.drawable.ColorDrawable(PANEL), null));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1,-2);
+        params.bottomMargin=dp(2);
+        control.setLayoutParams(params);
+        optionText(control,title,hint);
+        control.setChecked(checked);
+        return control;
+    }
+
+    void optionText(android.widget.Switch control, String title, String hint) {
+        android.text.SpannableString text = new android.text.SpannableString(title+"\n"+hint);
+        int flag = android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE;
+        text.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),0,title.length(),flag);
+        text.setSpan(new android.text.style.RelativeSizeSpan(0.84f),title.length()+1,text.length(),flag);
+        text.setSpan(new android.text.style.ForegroundColorSpan(MUTED),title.length()+1,text.length(),flag);
+        control.setText(text);
+    }
+
     View masthead(boolean compact) {
         LinearLayout row=new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
