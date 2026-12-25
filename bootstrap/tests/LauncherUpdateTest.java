@@ -3,6 +3,16 @@ import java.util.Locale;
 public final class LauncherUpdateTest {
     private static void check(boolean condition) { if (!condition) throw new AssertionError(); }
     public static void main(String[] args) {
+        java.util.Map<Integer,String> songs = java.util.Collections.singletonMap(4,"Alone Time");
+        java.util.Map<Integer,String> chapters = java.util.Collections.singletonMap(2,"Moa's Story");
+        check(PresenceText.lines(7L << 48, songs, chapters) == null);
+        String[] room = PresenceText.lines((10L << 48) | (5825L << 32) | 4, songs, chapters);
+        check(room[0].startsWith("CH1") && room[1].equals("Lily Lv.5825 · ♫ Alone Time"));
+        String[] street = PresenceText.lines((11L << 48) | (2316L << 32), songs, chapters);
+        check(street[0].startsWith("CH2") && street[1].equals("Lily Lv.2316"));
+        check(PresenceText.lines((15L << 48) | 2018, songs, chapters)[1].equals("2-18 · Moa's Story"));
+        check(PresenceText.lines((14L << 48) | 2018, songs, chapters)[1].equals("Choosing a stage"));
+        check(PresenceText.utf8(String.join("", java.util.Collections.nCopies(100,"莉"))).length == 126);
         java.net.ProxySelector original = java.net.ProxySelector.getDefault();
         try {
             LegacyNetworkPolicy.install("https://patch.example");

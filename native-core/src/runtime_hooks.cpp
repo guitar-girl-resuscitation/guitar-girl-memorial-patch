@@ -129,6 +129,7 @@ void ProcessLabelText(void* label, bool legacy, bool full, const void* method) {
                                 bytes[RuntimeField("label.encoding")] != 0}
             : PlainLabelContext{});
   original_process_label(label, legacy, full, method);
+  SamplePresenceOnUnityThread();
 }
 
 bool WrapLabelText(Il2CppString* input, Il2CppString** output, bool keep_count,

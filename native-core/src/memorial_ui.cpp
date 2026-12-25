@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <cinttypes>
 #include <cstdint>
@@ -122,6 +123,10 @@ VoidInstance original_privacy = nullptr;
 
 void* settings_manager = nullptr;
 MenuSelectionQueue panel_queue;
+std::atomic<bool> presence_requested{false};
+std::atomic<std::uint64_t> presence_snapshot{0};
+void* (*presence_class)(void*) = nullptr;
+void (*presence_field)(void*, void*, void*) = nullptr;
 // Matched by MemorialPanel. Only these actions need Unity side effects.
 enum PanelAction : unsigned { Mail, Remove, SpendCandy, SpendChocolate, Manage, Save };
 
@@ -536,6 +541,58 @@ void HelpHook(void* manager, const void* method) {
 void PrivacyHook(void* manager, const void* method) { original_privacy(manager, method); }
 }  // namespace
 
+// Android requests at most one read at a time. Only scalar ids cross threads.
+// Bits 48..55 are the scene, 32..47 Lily's level, 0..31 the song or stage.
+std::uint64_t RequestPresenceSample(bool active) {
+  presence_requested.store(active);
+  if (!active) presence_snapshot.store(0);
+  return presence_snapshot.load();
+}
+
+void SamplePresenceOnUnityThread() {
+  if (!presence_requested.load(std::memory_order_relaxed) ||
+      !presence_requested.exchange(false) || !ApiReady() || !presence_class) return;
+  auto* sgt = FindClass("", "SGT");
+  if (!sgt) return;
+  auto manager = [sgt](const char* name) -> void* {
+    auto* method = class_get_method(sgt, name, 0);
+    return method ? Invoke(method, nullptr, nullptr) : nullptr;
+  };
+  auto read = [](void* object, const char* name, int* arg = nullptr) -> void* {
+    if (!object) return nullptr;
+    void* args[] = {arg};
+    auto* method = class_get_method(presence_class(object), name, arg ? 1 : 0);
+    return method ? Invoke(method, object, arg ? args : nullptr) : nullptr;
+  };
+  auto number = [](void* boxed) -> int {
+    return boxed ? *static_cast<int*>(object_unbox(boxed)) : 0;
+  };
+  auto field = [](void* object, const char* name, void* output) {
+    if (object && presence_field) {
+      if (auto* f = class_get_field(presence_class(object), name)) presence_field(object, f, output);
+    }
+  };
+  const int scene = number(read(manager("get_Scene"), "get_LoadedCurrentScene"));
+  int level = 0, item = 0;
+  if (scene == 10 || scene == 11) {
+    int area = scene - 9;
+    auto* table = manager("get_Table");
+    // v8 UserCharacter level and UserInfoArea selected music getters.
+    level = number(read(read(table, "get_UserCharacter"), "뀂뀊뀂뀆뀍뀈뀇뀊뀐뀃뀉", &area));
+    item = number(read(read(table, "get_UserInfoArea"), "뀊뀋뀃뀍뀊뀇뀎뀇뀄뀇뀇", &area));
+    if (level < 0 || level > 20000) level = 0;
+  } else if (scene == 13 || scene == 15) {
+    // Active stage request, never the previous broadcast's result.
+    void *game = nullptr, *request = nullptr;
+    field(manager("get_ChThirdManager"), "뀌뀃뀄뀍뀌뀃뀊뀊뀎뀍뀇", &game);
+    field(game, "뀉뀈뀄뀂뀐뀊뀏뀃뀍뀌뀃", &request);
+    field(request, "뀆뀉뀏뀎뀎뀊뀆뀁뀐뀃뀋", &item);
+  }
+  presence_snapshot.store((static_cast<std::uint64_t>(scene & 255) << 48) |
+                          (static_cast<std::uint64_t>(level) << 32) |
+                          static_cast<std::uint32_t>(std::max(item, 0)));
+}
+
 // Called synchronously on Unity's request thread. Keep boxed values local and
 // never retain a manager across save changes. The getter results are BigInteger,
 // so use the managed decimal representation rather than a display suffix.
@@ -583,6 +640,8 @@ bool InitializeMemorialUiApi(void* il2cpp_handle, const std::uintptr_t il2cpp_ba
   // Unity loads IL2CPP locally. RTLD_DEFAULT cannot resolve its exports on the
   // standalone loader; use the same verified library handle as runtime Hooks.
   void* scope = il2cpp_handle == nullptr ? RTLD_DEFAULT : il2cpp_handle;
+  presence_class = Symbol<decltype(presence_class)>(scope, "il2cpp_object_get_class");
+  presence_field = Symbol<decltype(presence_field)>(scope, "il2cpp_field_get_value");
   string_new = Symbol<StringNew>(scope, "il2cpp_string_new");
   domain_get = Symbol<DomainGet>(scope, "il2cpp_domain_get");
   domain_assemblies = Symbol<DomainAssemblies>(scope, "il2cpp_domain_get_assemblies");

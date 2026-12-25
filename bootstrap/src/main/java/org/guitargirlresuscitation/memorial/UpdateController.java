@@ -106,7 +106,7 @@ final class UpdateController {
     }
     void openWebsite() {
         if (build.origin == null) return;
-        openLink(activity, build.origin);
+        openLink(activity, build.origin + (DiscordPresence.applicationId(activity) == 0 ? "" : "/?discord=1"));
     }
     static void openLink(Activity activity, String url) {
         try { activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }

@@ -15,6 +15,11 @@
 #include <vector>
 #include <string>
 
+extern "C" JNIEXPORT jlong JNICALL
+Java_org_guitargirlresuscitation_memorial_DiscordPresence_sample(JNIEnv*, jclass, jboolean active) {
+  return static_cast<jlong>(ggfm::RequestPresenceSample(active == JNI_TRUE));
+}
+
 extern "C" {
 std::uint32_t ggfm_server_abi_version();
 const char* ggfm_server_policy_sha256();
