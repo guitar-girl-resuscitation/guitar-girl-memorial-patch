@@ -271,6 +271,11 @@
       "prologue": "F0412DE910D04DE204719FE50080A0E1"
     },
     {
+      "name": "notice.guestLinkStep",
+      "rva": "0x10C4440",
+      "prologue": "F04B2DE908D04DE220529FE50140A0E1"
+    },
+    {
       "name": "notice.loadDontShowDay",
       "rva": "0x13fea2c",
       "prologue": "30482DE910D04DE2A0409FE504408FE0"

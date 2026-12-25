@@ -536,6 +536,34 @@ void HelpHook(void* manager, const void* method) {
 void PrivacyHook(void* manager, const void* method) { original_privacy(manager, method); }
 }  // namespace
 
+// Called synchronously on Unity's request thread. Keep boxed values local and
+// never retain a manager across save changes. The getter results are BigInteger,
+// so use the managed decimal representation rather than a display suffix.
+std::string ReadProductionSnapshot() {
+  if (!ApiReady()) return {};
+  auto* sgt = FindClass("", "SGT");
+  auto* core = FindClass("", "GgGameCoreMainManagerSGT");
+  auto* integer = FindClass("System.Numerics", "BigInteger");
+  if (!sgt || !core || !integer) return {};
+  const auto* decimal = class_get_method(integer, "ToString", 0);
+  auto* manager = Invoke(class_get_method(sgt, "get_GameCoreMain", 0), nullptr, nullptr);
+  if (!manager || !decimal) return {};
+  std::string result;
+  for (const auto* name : {"GetLikePerTapWithBuff", "GetLikePerSecWithBuff",
+                           "GetHeartPerSecWithBuff", "GetNotePerTapWithBuff"}) {
+    auto* boxed = Invoke(class_get_method(core, name, 0), manager, nullptr);
+    if (!boxed) return {};
+    auto* text = static_cast<Il2CppString*>(Invoke(decimal, object_unbox(boxed), nullptr));
+    if (!text || text->length < 1 || text->length > 4096) return {};
+    if (!result.empty()) result.push_back(',');
+    for (int i = 0; i < text->length; ++i) {
+      if (text->chars[i] < '0' || text->chars[i] > '9') return {};
+      result.push_back(static_cast<char>(text->chars[i]));
+    }
+  }
+  return result;
+}
+
 void NotifyShopDetail(void* purchase) {
   if (!purchase || !ApiReady()) return;
   auto* sgt = FindClass("", "SGT");

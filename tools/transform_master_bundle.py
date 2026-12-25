@@ -535,7 +535,11 @@ def transform_database(asset_name: str, raw: bytes, policy: dict[str, Any]) -> t
                 report["FollowerProfileLevel.thresholdsPreserved"] = connection.execute(
                     "SELECT COUNT(*) FROM FollowerProfileLevel").fetchone()[0]
             if table == "FollowerGiftItem":
-                require_columns(connection, table, {"i_Id", "s_ResourceName"})
+                require_columns(connection, table, {"i_Id", "s_ResourceName", "i_Limit"})
+                if connection.execute("SELECT DISTINCT i_Limit FROM FollowerGiftItem").fetchall() != [(999999,)]:
+                    raise RuntimeError("FollowerGiftItem inventory limit precondition mismatch")
+                connection.execute("UPDATE FollowerGiftItem SET i_Limit=?", (policy["followerGiftLimit"],))
+                report["FollowerGiftItem.limit"] = policy["followerGiftLimit"]
                 expected = {int(key): value for key, value in policy["followerGiftIcons"].items()}
                 actual = dict(connection.execute("SELECT i_Id,s_ResourceName FROM FollowerGiftItem"))
                 if set(actual) != set(expected) or any(
@@ -580,6 +584,16 @@ def transform_database(asset_name: str, raw: bytes, policy: dict[str, Any]) -> t
                     raise RuntimeError("unexpected Master Pack guide condition")
                 report["FollowerQuest.masterPack"] = changed
             if table == "Shop":
+                # The CH3 popup reads the hidden refill directly, even when
+                # the ordinary store listing is disabled for this product.
+                changed = connection.execute(
+                    "UPDATE Shop SET i_SellValue=? WHERE i_Id=31 AND i_RewardGroup=1021 "
+                    "AND i_SellType=1 AND i_SellValue=100",
+                    (policy["ch3RefillChocolate"],),
+                ).rowcount
+                if changed != 1:
+                    raise RuntimeError("unexpected CH3 refill product")
+                report["Shop.ch3Refill"] = changed
                 append_memorial_shop_rows(connection, policy, report)
             if table == "RewardGroup":
                 append_memorial_reward_rows(connection, policy, report)

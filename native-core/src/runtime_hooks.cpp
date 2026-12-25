@@ -411,6 +411,27 @@ void* SendLocal(void* request, const void* method) {
     close(out.fd);
     return fail("request setup");
   }
+  // The additional form field stays outside the original Thrift envelope
+  // and its replay key. Avoid running production getters during login/saves.
+  std::string augmented;
+  if (upload && payload.length > 0) {
+    const std::string_view body(reinterpret_cast<const char*>(payload.data), payload.length);
+    for (const auto* rpc : {"providePost", "buyShop", "buyPackage", "setPassReward",
+                            "setUserFollowerQuest", "setUserFollowerProfileReward",
+                            "setEventReward", "setAdReward", "getChThirdStarReward"}) {
+      if (path.find(rpc) == std::string::npos && body.find(rpc) == std::string_view::npos) continue;
+      const auto rates = ReadProductionSnapshot();
+      if (!rates.empty()) {
+        augmented.assign(body);
+        augmented.append("&ggfm_production=").append(rates);
+        payload.data = reinterpret_cast<const std::uint8_t*>(augmented.data());
+        payload.length = static_cast<int>(augmented.size());
+      } else {
+        __android_log_print(ANDROID_LOG_WARN, "GGFM", "reward: production unavailable rpc=%s", rpc);
+      }
+      break;
+    }
+  }
   auto seq = NextRequestSequence();
   const int status = DispatchLocal(context, upload ? "POST" : "GET", path.c_str(), seq,
                                    payload.data, payload.length, LocalOutput::Write, &out);
@@ -752,6 +773,25 @@ Il2CppString* LoadNoticeDontShowDayHook(void*, const void*) {
   return Managed("");
 }
 
+using GuestLinkStep = void (*)(void*, void*, const void*);
+GuestLinkStep original_guest_link_step = nullptr;
+
+void SkipGuestLinkPrompt(void* step, void* entry, const void* method) {
+  // Entry state 16 only recommends linking Google Play Games (string 2006).
+  // Its normal skip path and OK delegate both advance this same queue. Leave
+  // PP guest identity and all common popups, including offline rewards, intact.
+  void* machine = nullptr;
+  if (!InvokeRequest(entry, "GetStateMachine", nullptr, &machine) || !machine ||
+      !class_get_method(object_get_class(machine), "뀎뀂뀆뀐뀅뀏뀎뀊뀃뀊뀅", 0)) {
+    original_guest_link_step(step, entry, method);
+    return;
+  }
+  // Never fall back after dispatch: the queue may already have advanced.
+  const bool advanced = InvokeRequest(machine, "뀎뀂뀆뀐뀅뀏뀎뀊뀃뀊뀅", nullptr);
+  __android_log_print(advanced ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR, "GGFM",
+                      "entry: guest link prompt skipped, advanced=%d", advanced);
+}
+
 std::int16_t MaintenanceCode(const void* maintenance) {
   if (maintenance == nullptr) return 0;
   return *reinterpret_cast<const std::int16_t*>(
@@ -939,6 +979,9 @@ HookBinding Resolve(const std::string_view name) {
     return {reinterpret_cast<void*>(AppsFlyerManagerInitializeHook), nullptr};
   if (name == "pmang.membershipLogin")
     return {reinterpret_cast<void*>(PmangMembershipLoginHook), nullptr};
+  if (name == "notice.guestLinkStep")
+    return {reinterpret_cast<void*>(SkipGuestLinkPrompt),
+            reinterpret_cast<void**>(&original_guest_link_step)};
   if (name == "notice.loadDontShowDay")
     return {reinterpret_cast<void*>(LoadNoticeDontShowDayHook), nullptr};
   if (name == "notice.maintenanceHandlerObject")

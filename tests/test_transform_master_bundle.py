@@ -147,8 +147,8 @@ class MasterTransformTests(unittest.TestCase):
 
     def test_gifts_have_distinct_existing_resource_names_without_changing_identity(self):
         raw = database([
-            "CREATE TABLE FollowerGiftItem(i_Id INT,s_ResourceName TEXT,d_Value REAL)",
-            *[f"INSERT INTO FollowerGiftItem VALUES({i},'icon_gift_gingerman',{20 if i == 1 else 30})" for i in range(1, 7)],
+            "CREATE TABLE FollowerGiftItem(i_Id INT,s_ResourceName TEXT,d_Value REAL,i_Limit INT)",
+            *[f"INSERT INTO FollowerGiftItem VALUES({i},'icon_gift_gingerman',{20 if i == 1 else 30},999999)" for i in range(1, 7)],
         ])
         patched, _ = MODULE.transform_database("FollowerGiftItem", raw, POLICY)
         c = sqlite3.connect(":memory:")
@@ -156,7 +156,7 @@ class MasterTransformTests(unittest.TestCase):
         c.deserialize(patched)
         expected = ["gingerman", "chocomilk", "sandwich", "bread", "grapefruit", "coffee"]
         self.assertEqual(c.execute("SELECT * FROM FollowerGiftItem ORDER BY i_Id").fetchall(),
-                         [(i, "icon_gift_" + name, 20 if i == 1 else 30) for i, name in enumerate(expected, 1)])
+                         [(i, "icon_gift_" + name, 20 if i == 1 else 30, 2147483647) for i, name in enumerate(expected, 1)])
         with self.assertRaisesRegex(RuntimeError, "precondition mismatch"):
             MODULE.transform_database("FollowerGiftItem", patched, POLICY)
 
@@ -321,13 +321,18 @@ class MasterTransformTests(unittest.TestCase):
                 "i_Id INT,s_ProductID_ios TEXT,s_ProductID_aos TEXT,i_ShopCategory INT,"
                 "i_ProductType INT,s_ResourceName TEXT,s_Title_EN TEXT,s_Title_ZH_CHS TEXT,"
                 "s_Description_EN TEXT,s_Description_ZH_CHS TEXT,i_RewardGroup INT,"
-                "i_SellType INT,i_SellValue INT,b_IsActive INT,i_SortIndex INT,s_AreaList TEXT)"
+                "i_SellType INT,i_SellValue INT,b_IsActive INT,i_SortIndex INT,s_AreaList TEXT)",
+                "INSERT INTO Shop(i_Id,i_RewardGroup,i_SellType,i_SellValue,b_IsActive) VALUES (31,1021,1,100,0)",
+                "INSERT INTO Shop(i_Id,i_RewardGroup,i_SellType,i_SellValue,b_IsActive) VALUES (13,13,1,100,1)",
             ]
         )
         transformed, report = MODULE.transform_database("Shop", raw, POLICY)
         connection = sqlite3.connect(":memory:")
         connection.deserialize(transformed)
         self.assertEqual(report["Shop.memorialRowsAppended"], 8)
+        self.assertEqual(connection.execute(
+            "SELECT i_Id,i_SellType,i_SellValue,b_IsActive FROM Shop WHERE i_Id IN (13,31) ORDER BY i_Id"
+        ).fetchall(), [(13,1,100,1), (31,1,10,0)])
         self.assertEqual(
             connection.execute(
                 "SELECT i_Id,i_ProductType,i_SellType,i_SellValue,b_IsActive,i_RewardGroup "

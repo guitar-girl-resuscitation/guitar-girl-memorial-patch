@@ -97,6 +97,7 @@
     {"name":"firebase.analytics.logEvent.int32","rva":"0x22DF0C8","prologue":"FE5FBDA9F65701A9F44F02A957FE00B0"},
     {"name":"firebase.analytics.logEvent.name","rva":"0x22DF1F0","prologue":"FE57BEA9F44F01A955FE00B0F4E700F0"},
     {"name":"firebase.analytics.logEvent.parameters","rva":"0x22DF3E0","prologue":"FE0F1CF8F85F01A9F65702A9F44F03A9"},
+    {"name":"notice.guestLinkStep","rva":"0x1DDE010","prologue":"FE0F1CF8F85F01A9F65702A9F44F03A9"},
     {"name":"notice.loadDontShowDay","rva":"0x205F4FC","prologue":"FF0301D1FE5702A9F44F03A954120190"},
     {"name":"notice.maintenanceHandlerObject","rva":"0x24A4E8C","prologue":"FE0F1EF8F44F01A934F000B0F30302AA"},
     {"name":"notice.maintenanceHandlerShared","rva":"0x24A4FC8","prologue":"FE0F1EF8F44F01A934F000B0F30302AA"},
