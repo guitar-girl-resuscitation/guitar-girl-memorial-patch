@@ -18,6 +18,7 @@ final class InputDiagnostics implements InvocationHandler, View.OnLayoutChangeLi
     private final View root;
     private final boolean logging;
     private final TouchRecovery recovery;
+    private final PointerCaptureGuard capture;
     private int downs, ups, cancels, rejectedDowns, mouseDowns, presses, releases, overlaps;
     private boolean pending, scheduled;
 
@@ -27,10 +28,16 @@ final class InputDiagnostics implements InvocationHandler, View.OnLayoutChangeLi
         this.logging = logging;
         recovery = compatibility ? new TouchRecovery(original) : null;
         root = a.getWindow().getDecorView();
+        capture = compatibility ? new PointerCaptureGuard(root, logging) : null;
     }
 
     static void attach(Activity a, boolean logging, boolean compatibility) {
         if (!logging && !compatibility) return;
+        InputDiagnostics existing = current(a);
+        if (existing != null) {
+            if (existing.capture != null) existing.capture.check();
+            return;
+        }
         // Only wrap the stock activity once, never another library's callback.
         if (a.getWindow().getCallback() != a) return;
         try {
@@ -39,6 +46,7 @@ final class InputDiagnostics implements InvocationHandler, View.OnLayoutChangeLi
                     InputDiagnostics.class.getClassLoader(), new Class<?>[]{Window.Callback.class}, trace);
             a.getWindow().setCallback(observer);
             trace.root.addOnLayoutChangeListener(trace);
+            if (trace.capture != null) trace.capture.check();
             trace.schedule(250);
         } catch (RuntimeException e) {
             RuntimeJournal.event("input diagnostics unavailable " + e.getClass().getSimpleName());
@@ -54,12 +62,16 @@ final class InputDiagnostics implements InvocationHandler, View.OnLayoutChangeLi
 
     static void pause(Activity a) {
         InputDiagnostics trace = current(a);
-        if (trace != null) trace.cancelInterrupted();
+        if (trace != null) {
+            if (trace.capture != null) trace.capture.stop();
+            trace.cancelInterrupted();
+        }
     }
 
     static void detach(Activity a) {
         InputDiagnostics trace = current(a);
         if (trace == null) return;
+        if (trace.capture != null) trace.capture.stop();
         if (trace.recovery != null) trace.recovery.close();
         trace.root.removeCallbacks(trace);
         trace.root.removeOnLayoutChangeListener(trace);
@@ -79,6 +91,7 @@ final class InputDiagnostics implements InvocationHandler, View.OnLayoutChangeLi
         Object result;
         if (recovery != null && name.equals("dispatchTouchEvent")) {
             MotionEvent touch = (MotionEvent) args[0];
+            if (touch.getActionMasked() == MotionEvent.ACTION_DOWN) capture.check();
             result = recovery.dispatch(touch);
         } else {
             try {
@@ -86,6 +99,15 @@ final class InputDiagnostics implements InvocationHandler, View.OnLayoutChangeLi
             } catch (InvocationTargetException e) {
                 throw e.getCause();
             }
+        }
+        if (name.equals("onPointerCaptureChanged")) {
+            if (logging) RuntimeJournal.event("input capture=" + args[0] + " pending=" + pending);
+            if (capture != null) {
+                if (Boolean.TRUE.equals(args[0])) capture.requestRelease();
+                else capture.stop();
+            }
+        } else if (name.equals("onWindowFocusChanged") && capture != null && Boolean.TRUE.equals(args[0])) {
+            capture.check();
         }
         if (!logging) return result;
         if (name.equals("onWindowFocusChanged")) {

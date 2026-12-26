@@ -7,6 +7,73 @@ import unittest
 
 class TouchRecoveryTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "requires JDK")
+    def test_capture_release_is_deferred_and_focus_safe(self):
+        package = "org.guitargirlresuscitation.memorial"
+        source = Path(__file__).resolve().parents[1] / "bootstrap/src/main/java" / package.replace(".", "/")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "SystemClock.java").write_text("""
+package android.os;
+public class SystemClock {
+    public static long uptimeMillis() { return 5000; }
+}
+""")
+            (root / "View.java").write_text("""
+package android.view;
+public class View {
+    public boolean focus=true, captured;
+    public Runnable queued;
+    public int requests;
+    public long delay;
+    public boolean hasWindowFocus() { return focus; }
+    public boolean hasPointerCapture() { return captured; }
+    public void releasePointerCapture() { requests++; captured=false; }
+    public boolean postDelayed(Runnable r, long ms) {
+        assert queued==null;
+        queued=r; delay=ms; return true;
+    }
+    public void removeCallbacks(Runnable r) { if (r==queued) queued=null; }
+    public void flush() { Runnable r=queued; queued=null; r.run(); }
+}
+""")
+            (root / "Run.java").write_text("""
+package org.guitargirlresuscitation.memorial;
+import android.view.View;
+class RuntimeJournal { static void event(String line) { throw new AssertionError(line); } }
+public class Run {
+    public static void main(String[] args) {
+        View root = new View();
+        PointerCaptureGuard guard = new PointerCaptureGuard(root, false);
+        guard.check();
+        assert root.queued==null;
+        guard.requestRelease();
+        root.captured=true;
+        guard.check();
+        assert root.requests==0 && root.delay==0;
+        root.focus=false;
+        root.flush();
+        assert root.requests==0;
+        root.focus=true;
+        guard.check();
+        root.flush();
+        assert root.requests==1 && !root.captured;
+        root.captured=true;
+        guard.check();
+        assert root.delay==1000;
+        guard.stop();
+        assert root.queued==null && root.requests==1;
+        guard.check();
+        root.captured=false;
+        root.flush();
+        assert root.requests==1;
+    }
+}
+""")
+            subprocess.run(["javac", "--release", "8", "-d", tmp, str(source / "PointerCaptureGuard.java"),
+                            *map(str, root.glob("*.java"))], check=True)
+            subprocess.run(["java", "-ea", "-cp", tmp, package + ".Run"], check=True)
+
+    @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "requires JDK")
     def test_interruption_does_not_create_clicks(self):
         package = "org.guitargirlresuscitation.memorial"
         source = Path(__file__).resolve().parents[1] / "bootstrap/src/main/java" / package.replace(".", "/")
