@@ -512,6 +512,7 @@ public class MemorialStartupActivity extends Activity {
             settings.addView(preference(LauncherGuide.text(LauncherGuide.DAILY), copy.optString("reportHint"), "daily_starts", true));
         }
         settings.addView(ui.heading(copy.optString("diagnosticsSettings")));
+        settings.addView(preference(copy.optString("touchCompat"), copy.optString("touchCompatHint"), "emulator_touch", false));
         settings.addView(preference(copy.optString("logs"), copy.optString("logHint"), "game_log", GameLog.enabled(this)));
         about.addView(ui.heading(LauncherGuide.text(LauncherGuide.COMMUNITY)));
         about.addView(ui.action("Discord   /   GitHub",v -> community(false)));
