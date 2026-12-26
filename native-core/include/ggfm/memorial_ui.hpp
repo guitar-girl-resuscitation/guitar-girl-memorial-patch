@@ -11,6 +11,7 @@ namespace ggfm {
 bool InitializeMemorialUiApi(void* il2cpp_handle, std::uintptr_t il2cpp_base);
 HookBinding ResolveMemorialUiHook(std::string_view name);
 void NotifyShopDetail(void* purchase);
+void NotifyCommittedMasterPack();
 std::string ReadProductionSnapshot();
 std::uint64_t RequestPresenceSample(bool active);
 void SamplePresenceOnUnityThread();

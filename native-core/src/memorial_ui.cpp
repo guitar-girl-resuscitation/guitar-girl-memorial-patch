@@ -128,7 +128,7 @@ std::atomic<std::uint64_t> presence_snapshot{0};
 void* (*presence_class)(void*) = nullptr;
 void (*presence_field)(void*, void*, void*) = nullptr;
 // Matched by MemorialPanel. Only these actions need Unity side effects.
-enum PanelAction : unsigned { Mail, Remove, SpendCandy, SpendChocolate, Manage, Save };
+enum PanelAction : unsigned { Mail, Remove, SpendCandy, SpendChocolate, Manage, Save, MasterPack };
 
 std::uintptr_t FieldOffset(const std::string_view name) {
   const auto found = std::find_if(
@@ -424,6 +424,10 @@ void RunPanelAction(const MenuSelectionQueue::Selection& command) {
     return;
   }
   if (action == Manage) { run(true); return; }
+  if (action == MasterPack) {
+    if (run(true)) NotifyCommittedMasterPack();
+    return;
+  }
   if (action == Save) { run(QueuePanelSave()); return; }
   void* sgt = FindClass("", "SGT");
   const auto refresh = ResolveBalanceRefresh(sgt);
@@ -632,8 +636,28 @@ void NotifyShopDetail(void* purchase) {
   Invoke(class_get_method(klass, "OnOpenShopDetail", 1), quest, args);
 }
 
+void NotifyCommittedMasterPack() {
+  if (!ApiReady() || !next_method || !method_name || !param_count || !method_param || !type_kind) return;
+  auto* sgt = FindClass("", "SGT");
+  auto* klass = FindClass("", "GgPurchaseManagerSGT");
+  if (!sgt || !klass) return;
+  auto* manager = Invoke(class_get_method(sgt, "get_PurchaseManager", 0), nullptr, nullptr);
+  if (!manager) return;
+  // Resolve GetData(int), not the store product string overload. Only replay
+  // the stock detail event, never create an order or grant pack contents.
+  void* it = nullptr;
+  while (const auto* method = next_method(klass, &it)) {
+    if (std::string_view(method_name(method)) != "GetData" || param_count(method) != 1 ||
+        type_kind(method_param(method, 0)) != 0x08) continue;
+    int id = 50006;
+    void* args[] = {&id};
+    NotifyShopDetail(Invoke(method, manager, args));
+    return;
+  }
+}
+
 bool QueueLegacySelection(std::uint32_t generation, int index) {
-  return index >= 0 && index <= static_cast<int>(Save) && panel_queue.Queue(generation, index);
+  return index >= 0 && index <= static_cast<int>(MasterPack) && panel_queue.Queue(generation, index);
 }
 
 bool InitializeMemorialUiApi(void* il2cpp_handle, const std::uintptr_t il2cpp_base) {

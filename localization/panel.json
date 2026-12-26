@@ -1,5 +1,9 @@
 {
   "zh-Hans": {
+    "masterPackSync": "同步进度",
+    "masterPackQuest": "查看大师礼包",
+    "masterPackHint": "仅完成当前查看任务，不购买礼包。请回任务页领取奖励。",
+    "masterPackAction": "完成任务",
     "settings": "设置",
     "gameSettings": "游戏与通知",
     "networkSettings": "联网与隐私",
@@ -62,6 +66,10 @@
     "calendarConfirm": "确认后会保存并重启。跳天只影响本签到簿，恢复日程不会清除已领奖励。"
   },
   "zh-Hant": {
+    "masterPackSync": "同步進度",
+    "masterPackQuest": "查看大師禮包",
+    "masterPackHint": "僅完成目前的查看任務，不會購買禮包。請返回任務頁領獎。",
+    "masterPackAction": "完成任務",
     "settings": "設定",
     "gameSettings": "遊戲與通知",
     "networkSettings": "連線與隱私",
@@ -124,6 +132,10 @@
     "calendarConfirm": "確認後會儲存並重啟。跳天只影響本簽到簿，恢復排程會保留已領獎勵。"
   },
   "en": {
+    "masterPackSync": "Sync progress",
+    "masterPackQuest": "Discover the Master Pack",
+    "masterPackHint": "Completes this task without buying the pack. Claim your reward on the quest screen.",
+    "masterPackAction": "Complete task",
     "settings": "Settings",
     "gameSettings": "Game & notifications",
     "networkSettings": "Network & privacy",
@@ -186,6 +198,10 @@
     "calendarConfirm": "Save and restart? Only the selected calendar advances. Restoring the schedule keeps your rewards."
   },
   "ja": {
+    "masterPackSync": "進捗を同期",
+    "masterPackQuest": "マスターパックを確認",
+    "masterPackHint": "購入せずにこのミッションだけを達成します。報酬はミッション画面で受け取れます。",
+    "masterPackAction": "達成する",
     "settings": "設定",
     "gameSettings": "ゲームと通知",
     "networkSettings": "通信とプライバシー",
@@ -248,6 +264,10 @@
     "calendarConfirm": "保存して再起動します。翌日に進むのはこの日程だけです。戻しても報酬は残ります。"
   },
   "ko": {
+    "masterPackSync": "진행도 동기화",
+    "masterPackQuest": "마스터 패키지 구경하기",
+    "masterPackHint": "구매 없이 이 미션만 완료합니다. 보상은 미션 화면에서 받으세요.",
+    "masterPackAction": "미션 완료",
     "settings": "설정",
     "gameSettings": "게임 및 알림",
     "networkSettings": "네트워크 및 개인정보",
@@ -310,6 +330,10 @@
     "calendarConfirm": "저장 후 재시작합니다. 선택한 출석부만 진행하며 복원해도 받은 보상은 유지됩니다."
   },
   "vi": {
+    "masterPackSync": "Đồng bộ",
+    "masterPackQuest": "Xem Gói Master",
+    "masterPackHint": "Chỉ hoàn thành nhiệm vụ xem gói mà không mua. Nhận thưởng ở màn hình nhiệm vụ.",
+    "masterPackAction": "Hoàn thành",
     "settings": "Cài đặt",
     "gameSettings": "Trò chơi và thông báo",
     "networkSettings": "Mạng và quyền riêng tư",
@@ -372,6 +396,10 @@
     "calendarConfirm": "Lưu và khởi động lại? Chỉ tiến lịch đã chọn. Khôi phục vẫn giữ quà."
   },
   "it": {
+    "masterPackSync": "Sincronizza",
+    "masterPackQuest": "Scopri il Pacchetto esperto",
+    "masterPackHint": "Completa la missione senza acquistare il pacchetto. Ritira la ricompensa nella schermata delle missioni.",
+    "masterPackAction": "Completa",
     "settings": "Opzioni",
     "gameSettings": "Gioco e notifiche",
     "networkSettings": "Rete e privacy",
@@ -434,6 +462,10 @@
     "calendarConfirm": "Salvare e riavviare? Avanza solo questo calendario. Il ripristino conserva i premi."
   },
   "es": {
+    "masterPackSync": "Sincronizar",
+    "masterPackQuest": "Ver el Pack del maestro",
+    "masterPackHint": "Completa la misión sin comprar el pack. Recoge la recompensa en la pantalla de misiones.",
+    "masterPackAction": "Completar",
     "settings": "Ajustes",
     "gameSettings": "Juego y avisos",
     "networkSettings": "Red y privacidad",
@@ -496,6 +528,10 @@
     "calendarConfirm": "¿Guardar y reiniciar? Solo avanza este calendario. Restaurarlo conserva tus premios."
   },
   "pt": {
+    "masterPackSync": "Sincronizar",
+    "masterPackQuest": "Ver o Pacote Mestre",
+    "masterPackHint": "Conclua a missão sem comprar o pacote. Resgate a recompensa na tela de missões.",
+    "masterPackAction": "Concluir",
     "settings": "Ajustes",
     "gameSettings": "Jogo e avisos",
     "networkSettings": "Rede e privacidade",
@@ -558,6 +594,10 @@
     "calendarConfirm": "Salvar e reiniciar? Só este calendário avança. Restaurar mantém os prêmios."
   },
   "hi": {
+    "masterPackSync": "सिंक करें",
+    "masterPackQuest": "मास्टर पैक देखें",
+    "masterPackHint": "बिना पैक खरीदे यह मिशन पूरा करें। इनाम मिशन स्क्रीन पर लें।",
+    "masterPackAction": "पूरा करें",
     "settings": "सेटिंग",
     "gameSettings": "गेम और सूचनाएँ",
     "networkSettings": "नेटवर्क और निजता",
@@ -620,6 +660,10 @@
     "calendarConfirm": "सेव करके फिर शुरू करें? केवल यही कैलेंडर आगे बढ़ेगा। बहाल करने पर इनाम रहेंगे।"
   },
   "th": {
+    "masterPackSync": "ซิงค์ข้อมูล",
+    "masterPackQuest": "ดูแพ็กมาสเตอร์",
+    "masterPackHint": "ทำภารกิจนี้ให้สำเร็จโดยไม่ต้องซื้อแพ็ก รับรางวัลที่หน้าภารกิจ",
+    "masterPackAction": "ทำให้สำเร็จ",
     "settings": "ตั้งค่า",
     "gameSettings": "เกมและการแจ้งเตือน",
     "networkSettings": "เครือข่ายและความเป็นส่วนตัว",
@@ -682,6 +726,10 @@
     "calendarConfirm": "บันทึกแล้วเริ่มใหม่ไหม เลื่อนเฉพาะปฏิทินนี้ การคืนค่าไม่ลบรางวัล"
   },
   "id": {
+    "masterPackSync": "Sinkronkan",
+    "masterPackQuest": "Lihat Paket Master",
+    "masterPackHint": "Selesaikan misi ini tanpa membeli paket. Ambil hadiah di layar misi.",
+    "masterPackAction": "Selesaikan",
     "settings": "Setelan",
     "gameSettings": "Gim dan notifikasi",
     "networkSettings": "Jaringan dan privasi",

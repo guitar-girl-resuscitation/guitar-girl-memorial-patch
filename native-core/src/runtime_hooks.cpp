@@ -558,6 +558,15 @@ void NotifyMasterPack(void* purchase) {
 using OpenShop = void (*)(void*, void*, void*, const void*);
 OpenShop stock_open_shop = nullptr;
 
+// All three SetData row wrappers hold the purchase reference immediately
+// after the IL2CPP header. A shop containing only other items must not count.
+template<int Slot> OpenShop stock_bind_shop = nullptr;
+template<int Slot>
+void BindShopWithQuest(void* controller, void* row, void* click, const void* method) {
+  stock_bind_shop<Slot>(controller, row, click, method);
+  NotifyMasterPack(AdField<void*>(row, 2 * sizeof(void*)));
+}
+
 void OpenShopWithQuest(void* manager, void* purchase, void* confirm, const void* method) {
   stock_open_shop(manager, purchase, confirm, method);
   NotifyMasterPack(purchase);
@@ -946,6 +955,12 @@ HookBinding Resolve(const std::string_view name) {
     return {reinterpret_cast<void*>(PremiumAdComplete), reinterpret_cast<void**>(&stock_ad_complete)};
   if (name == "ui.shop.open")
     return {reinterpret_cast<void*>(OpenShopWithQuest), reinterpret_cast<void**>(&stock_open_shop)};
+  if (name == "ui.shop.bind")
+    return {reinterpret_cast<void*>(BindShopWithQuest<0>), reinterpret_cast<void**>(&stock_bind_shop<0>)};
+  if (name == "ui.shop.bind2")
+    return {reinterpret_cast<void*>(BindShopWithQuest<1>), reinterpret_cast<void**>(&stock_bind_shop<1>)};
+  if (name == "ui.shop.bindChoco")
+    return {reinterpret_cast<void*>(BindShopWithQuest<2>), reinterpret_cast<void**>(&stock_bind_shop<2>)};
   if (name == "ads.shopReceipt")
     return {reinterpret_cast<void*>(RewardedShopReceipt), reinterpret_cast<void**>(&stock_shop_receipt)};
   if (name == "ads.questShow") return ResolveGameplayCompatibilityHook(name);

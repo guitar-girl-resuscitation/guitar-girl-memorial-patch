@@ -1,5 +1,6 @@
 #include "ggfm/gameplay_compat.hpp"
 #include "ggfm/admin_bridge.hpp"
+#include "ggfm/memorial_ui.hpp"
 #include "ggfm/client_save.hpp"
 #include "ggfm/fan_multiplier_cache.hpp"
 #include "ggfm/gameplay_rules.hpp"
@@ -411,6 +412,10 @@ void ShowGuideWithCommittedProgress(void* panel, void* quest, const void* method
     if (reply.status == 200 && reply.body == "rewardedAdCompleted") {
       if (void* manager = get_guide_manager(nullptr)) notify_guide_ad(manager, nullptr);
     }
+  }
+  if (stage == 14 && master && QuestClaimState(quest, 1, nullptr) == 0) {
+    const auto reply = AdminRequest("GET", "/memorial/v1/events/master-pack");
+    if (reply.status == 200 && reply.body == "masterPackViewed") NotifyCommittedMasterPack();
   }
   original_show_guide(panel, quest, method);
 }

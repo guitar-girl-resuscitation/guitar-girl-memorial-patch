@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** One window. Navigation is local, commands are serialized on Unity's thread. */
 final class MemorialPanel {
-    private static final int MAIL=0, REMOVE=1, CANDY=2, CHOCOLATE=3, MANAGE=4, SAVE=5;
+    private static final int MAIL=0, REMOVE=1, CANDY=2, CHOCOLATE=3, MANAGE=4, SAVE=5, MASTER_PACK=6;
     private static final int INK=0xff352e43, SOFT=0xff665f74, ROSE=0xff9d3869, RULE=0xffded9e3,
             PAPER=0xfffbfaff, BAR=0xfff2edf6, WHITE=0xffffffff, MINT=0xff167356, PINK=0xfffaeaf1;
     private static final String[] TYPES={"costume","guitar","music"};
@@ -328,6 +328,12 @@ final class MemorialPanel {
                 row(title,t("balance")+" "+n,CurrencyText.KEYS[id],
                     n<50?mark(t("insufficient"),SOFT):button(t("exchange"),()->ask(title,t("quest"),
                         ()->submit(id==3?CANDY:CHOCOLATE,"POST","exchange/"+CurrencyText.KEYS[id],"",title+" ✓"))));
+            }
+            if(!wallet.isNull("masterPackGuide")){
+                String title=t("masterPackQuest");
+                String action=t(wallet.optBoolean("masterPackGuide")?"masterPackSync":"masterPackAction");
+                row(title,t("masterPackHint"),null,button(action,()->ask(title,t("masterPackHint"),
+                            ()->submit(MASTER_PACK,"POST","events/master-pack","",title+" ✓"))));
             }
             return;
         }
