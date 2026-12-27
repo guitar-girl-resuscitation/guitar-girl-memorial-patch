@@ -31,6 +31,7 @@ auto string_new_utf16 = NewString;
 auto popup_clear = Barrier;
 int presence_checks = 0;
 void SamplePresenceOnUnityThread() { ++presence_checks; }
+void SampleAudioOnUnityThread() {}
 #include "runtime_wrappers.inc"
 
 void Assign(Il2CppString& s, std::u16string_view value) {

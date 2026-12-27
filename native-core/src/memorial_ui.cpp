@@ -14,6 +14,7 @@
 #include <charconv>
 #include <cinttypes>
 #include <cstdint>
+#include <cstdio>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -124,6 +125,10 @@ VoidInstance original_privacy = nullptr;
 void* settings_manager = nullptr;
 MenuSelectionQueue panel_queue;
 std::atomic<bool> presence_requested{false};
+std::atomic<int> audio_request{0};
+void* (*audio_parent)(void*) = nullptr;
+void (*audio_static)(void*, void*) = nullptr;
+int (*audio_field_flags)(void*) = nullptr;
 std::atomic<std::uint64_t> presence_snapshot{0};
 void* (*presence_class)(void*) = nullptr;
 void (*presence_field)(void*, void*, void*) = nullptr;
@@ -597,6 +602,142 @@ void SamplePresenceOnUnityThread() {
                           static_cast<std::uint32_t>(std::max(item, 0)));
 }
 
+int RequestAudioSample(int sequence) {
+  return audio_request.exchange(sequence);
+}
+
+namespace {
+// Only read the existing MonoSingleton<T> instance. Calling
+// SGT.Sound during startup could create a manager before the game is ready.
+void* ExistingManager(const char* name) {
+  auto* klass = FindClass("", name);
+  if (!klass || !audio_parent || !audio_static || !audio_field_flags) return nullptr;
+  auto* base = audio_parent(klass);
+  auto* field = base ? class_get_field(base, "뀂뀏뀂뀇뀈뀃뀆뀁뀃뀉뀂") : nullptr;
+  void* value = nullptr;
+  if (field && (audio_field_flags(field) & 0x10)) audio_static(field, &value);
+  return value && presence_class(value) == klass ? value : nullptr;
+}
+
+void* AudioCall(void* klass, void* object, const char* name, int* key = nullptr) {
+  const auto* method = klass ? class_get_method(klass, name, key ? 1 : 0) : nullptr;
+  if (!method) return nullptr;
+  void* args[] = {key};
+  void* exception = nullptr;
+  auto* value = runtime_invoke(method, object, key ? args : nullptr, &exception);
+  return exception ? nullptr : value;
+}
+
+template <class T>
+double AudioNumber(void* boxed) {
+  auto* value = boxed ? static_cast<T*>(object_unbox(boxed)) : nullptr;
+  return value ? static_cast<double>(*value) : -1.0;
+}
+
+void* AudioReference(void* object, const char* name) {
+  void* value = nullptr;
+  if (object) {
+    if (auto* field = class_get_field(presence_class(object), name)) presence_field(object, field, &value);
+  }
+  return value;
+}
+
+void LogSource(int id, void* source, const char* channel, int sequence = 0, int slot = 0) {
+  char line[192];
+  if (!source) {
+    std::snprintf(line, sizeof(line), "audio #%d %s source=unavailable", id, channel);
+  } else {
+    auto get = [source](const char* name) {
+      return AudioCall(presence_class(source), source, name);
+    };
+    auto* clip = get("get_clip");
+    if (slot && !clip && sequence != slot) return;
+    std::snprintf(line, sizeof(line),
+                  "audio #%d %s seq=%d slot=%d playing=%.0f volume=%.4f time=%.3f clip=%d length=%.3f",
+                  id, channel, sequence, slot, AudioNumber<bool>(get("get_isPlaying")),
+                  AudioNumber<float>(get("get_volume")), clip ? AudioNumber<float>(get("get_time")) : -1.,
+                  clip != nullptr, clip ? AudioNumber<float>(AudioCall(presence_class(clip), clip, "get_length")) : -1.);
+  }
+  RecordGameplayEvent(line);
+}
+
+void AudioSourceState(int id, void* manager, const char* channel,
+                      const char* list_field, const char* sequence_field) {
+  auto* klass = presence_class(manager);
+  auto* current = class_get_field(klass, sequence_field);
+  auto* sources = AudioReference(manager, list_field);
+  int sequence = -1;
+  if (current) presence_field(manager, current, &sequence);
+  // Both dictionaries use the Int32 ePlaySequence enum. A crossfade can
+  // leave the other source audible, so inspect both slots.
+  for (int slot : {1, 2}) {
+    void* source = nullptr;
+    if (sources) {
+      auto* dict = presence_class(sources);
+      if (AudioNumber<bool>(AudioCall(dict, sources, "ContainsKey", &slot)) == 1)
+        source = AudioCall(dict, sources, "get_Item", &slot);
+    }
+    if (source || sequence == slot) LogSource(id, source, channel, sequence, slot);
+  }
+}
+}  // namespace
+
+void SampleAudioOnUnityThread() {
+  if (!audio_request.load(std::memory_order_relaxed)) return;
+  const int id = audio_request.exchange(0);
+  if (!id) return;
+  if (!ApiReady() || !presence_class || !presence_field) {
+    RecordGameplayEvent("audio Unity API unavailable");
+    return;
+  }
+  // 8.0.0 strips AudioListener.volume. The actual AudioSource gains above
+  // remain available. A missing scalar is logged as -1, never as muted.
+  auto* listener = FindClass("UnityEngine", "AudioListener");
+  auto* settings = FindClass("UnityEngine", "AudioSettings");
+  char line[200];
+  std::snprintf(line, sizeof(line), "audio #%d Unity listenerPaused=%.0f dspTime=%.5f",
+                id, AudioNumber<bool>(AudioCall(listener, nullptr, "get_pause")),
+                AudioNumber<double>(AudioCall(settings, nullptr, "get_dspTime")));
+  RecordGameplayEvent(line);
+  // The room song has its own AudioSource, separate from menu BGM.
+  for (const auto* name : {"GgInGameManagerSGT", "GgInGame2ManagerSGT"}) {
+    if (auto* room = ExistingManager(name)) {
+      auto* character = AudioReference(room, "m_cInGameCharacterManager");
+      auto* controller = AudioReference(character, "m_cInGameMusicController");
+      LogSource(id, AudioReference(controller, "m_asMusic"),
+                std::string_view(name) == "GgInGameManagerSGT" ? "ch1" : "ch2");
+    }
+  }
+  if (auto* stage = ExistingManager("GgChThirdManagerInGameSGT"))
+    LogSource(id, AudioReference(stage, "m_asMusic"), "ch3");
+  if (auto* title = ExistingManager("GgUIPatchManagerSGT"))
+    LogSource(id, AudioReference(title, "m_asSound_Title"), "title");
+  auto* sound = ExistingManager("SoundManagerSGT");
+  if (!sound) {
+    std::snprintf(line, sizeof(line), "audio #%d SoundManager unavailable", id);
+    RecordGameplayEvent(line);
+    return;
+  }
+  auto flag = [sound](const char* name) -> int {
+    auto* field = class_get_field(presence_class(sound), name);
+    if (!field) return -1;
+    bool value = false;
+    presence_field(sound, field, &value);
+    return value;
+  };
+  const int ready = flag("m_bSoundManagerInitialized");
+  std::snprintf(line, sizeof(line),
+                "audio #%d SoundManager init=%d stop=%d main=%d sub=%d music=%d sfx=%d key=%d miss=%d ui=%d",
+                id, ready, flag("m_bIsStop"), flag("m_bPlayableSoundMainBGM"),
+                flag("m_bPlayableSoundSubBGM"), flag("m_bPlayableSoundGameMusic"),
+                flag("m_bPlayableSoundEffect"), flag("m_bPlayableSoundEffect_Key"),
+                flag("m_bPlayableSoundEffect_Miss"), flag("m_bPlayableSoundUI"));
+  RecordGameplayEvent(line);
+  if (ready != 1) return;
+  AudioSourceState(id, sound, "main", "m_dicMainBGMAudioSourceList", "m_ePlayingMainBGMSequence");
+  AudioSourceState(id, sound, "sub", "m_dicSubBGMAudioSourceList", "m_ePlayingSubBGMSequence");
+}
+
 // Called synchronously on Unity's request thread. Keep boxed values local and
 // never retain a manager across save changes. The getter results are BigInteger,
 // so use the managed decimal representation rather than a display suffix.
@@ -665,6 +806,9 @@ bool InitializeMemorialUiApi(void* il2cpp_handle, const std::uintptr_t il2cpp_ba
   // standalone loader; use the same verified library handle as runtime Hooks.
   void* scope = il2cpp_handle == nullptr ? RTLD_DEFAULT : il2cpp_handle;
   presence_class = Symbol<decltype(presence_class)>(scope, "il2cpp_object_get_class");
+  audio_parent = Symbol<decltype(audio_parent)>(scope, "il2cpp_class_get_parent");
+  audio_static = Symbol<decltype(audio_static)>(scope, "il2cpp_field_static_get_value");
+  audio_field_flags = Symbol<decltype(audio_field_flags)>(scope, "il2cpp_field_get_flags");
   presence_field = Symbol<decltype(presence_field)>(scope, "il2cpp_field_get_value");
   string_new = Symbol<StringNew>(scope, "il2cpp_string_new");
   domain_get = Symbol<DomainGet>(scope, "il2cpp_domain_get");

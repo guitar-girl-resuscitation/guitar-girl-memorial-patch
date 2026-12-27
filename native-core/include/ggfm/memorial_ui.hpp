@@ -15,6 +15,8 @@ void NotifyCommittedMasterPack();
 std::string ReadProductionSnapshot();
 std::uint64_t RequestPresenceSample(bool active);
 void SamplePresenceOnUnityThread();
+int RequestAudioSample(int sequence);
+void SampleAudioOnUnityThread();
 bool QueueLegacySelection(std::uint32_t generation, int index);
 
 }  // namespace ggfm

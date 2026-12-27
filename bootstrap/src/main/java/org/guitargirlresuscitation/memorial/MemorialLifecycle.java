@@ -49,6 +49,7 @@ final class MemorialLifecycle implements Application.ActivityLifecycleCallbacks 
                 prefs.edit().putBoolean("unity_started", true).apply();
             }
             gameActivity = new WeakReference<>(activity);
+            AudioDiagnostics.resume(activity);
             LilyNotifications.foreground(true);
             GameLog.attach(activity);
             InputDiagnostics.attach(activity, GameLog.enabled(activity), prefs.getBoolean("emulator_touch", false));
@@ -56,6 +57,7 @@ final class MemorialLifecycle implements Application.ActivityLifecycleCallbacks 
         }
     }
     @Override public void onActivityPaused(Activity activity) {
+        if (activity == gameActivity.get()) AudioDiagnostics.pause();
         if (activity == gameActivity.get()) InputDiagnostics.pause(activity);
         DiscordPresence.pause(activity);
         if (gameActivity.get()==activity) GameLog.detach();

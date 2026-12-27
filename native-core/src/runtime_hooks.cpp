@@ -130,6 +130,7 @@ void ProcessLabelText(void* label, bool legacy, bool full, const void* method) {
             : PlainLabelContext{});
   original_process_label(label, legacy, full, method);
   SamplePresenceOnUnityThread();
+  SampleAudioOnUnityThread();
 }
 
 bool WrapLabelText(Il2CppString* input, Il2CppString** output, bool keep_count,

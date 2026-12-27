@@ -15,6 +15,11 @@
 #include <vector>
 #include <string>
 
+extern "C" JNIEXPORT jint JNICALL
+Java_org_guitargirlresuscitation_memorial_AudioDiagnostics_requestSample(JNIEnv*, jclass, jint sequence) {
+  return ggfm::RequestAudioSample(sequence);
+}
+
 extern "C" JNIEXPORT jlong JNICALL
 Java_org_guitargirlresuscitation_memorial_DiscordPresence_sample(JNIEnv*, jclass, jboolean active) {
   return static_cast<jlong>(ggfm::RequestPresenceSample(active == JNI_TRUE));

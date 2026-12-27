@@ -4,11 +4,11 @@ import android.content.Context;
 import android.os.Process;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.util.regex.*;
+import java.util.ArrayList;
+import java.util.Arrays;
 
 /** Bounded, app-private operation history. Keep only structured events or error identifiers. */
 final class RuntimeJournal {
-    private static final Pattern UNITY_ERROR = Pattern.compile("\\b(?:[A-Za-z0-9_.]+Exception|90007|[0-9]{5,6}(?=\\b))\\b");
     private static DiagnosticSessions sessions;
     private static boolean running;
 
@@ -53,30 +53,47 @@ final class RuntimeJournal {
     }
 
     private static void collect() {
+        // Some vendor logcat builds exit before Unity starts. Retry once without
+        // --pid, still checking the PID on every line before recording anything.
+        JournalFilter filter = new JournalFilter(Process.myPid());
+        for (boolean scoped : new boolean[]{true, false}) {
+            String mode = scoped ? "pid" : "brief";
+            try {
+                collect(filter, scoped, mode);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (IOException | RuntimeException e) {
+                event("collector " + mode + " unavailable=" + e.getClass().getSimpleName());
+            }
+        }
+        event("collector stopped; direct diagnostics remain active");
+    }
+
+    private static void collect(JournalFilter filter, boolean scoped, String mode)
+            throws IOException, InterruptedException {
+        ArrayList<String> args = new ArrayList<>(Arrays.asList("logcat", "-v", "brief", "-T", "1"));
+        if (scoped) args.add("--pid=" + Process.myPid());
+        args.addAll(Arrays.asList("GGFM:I", "GGFM-SERVER:I", "Unity:V", "FMOD:I",
+                "SoundPool:W", "MediaPlayer:W", "AudioSystem:W",
+                "AudioTrack:W", "AudioFlinger:W", "libOpenSLES:W", "OpenSLES:W",
+                "AAudio:W", "AudioManager:W", "*:S"));
         java.lang.Process child = null;
         try {
-            child = new ProcessBuilder("logcat", "-v", "tag", "--pid=" + Process.myPid(), "-T", "1",
-                    "GGFM:I", "GGFM-SERVER:I", "Unity:V", "*:S").start();
+            child = new ProcessBuilder(args).redirectErrorStream(true).start();
+            event("collector started mode=" + mode);
+            String reason = "eof";
             try (BufferedReader lines = new BufferedReader(new InputStreamReader(child.getInputStream(), StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = lines.readLine()) != null) {
-                    int separator = line.indexOf(':');
-                    if (separator < 0) continue;
-                    String tag = line.substring(0, separator).trim();
-                    String msg = line.substring(separator + 1).trim();
-                    if (tag.endsWith("/GGFM-SERVER") && msg.matches(
-                            "request dispatch: category=(?:user|store) call=(?:buyMusic|buyShop|buyPackage|userLoad)"))
-                        event(msg);
-                    else if ((tag.endsWith("/GGFM") || tag.endsWith("/GGFM-SERVER")) && msg.startsWith("diag "))
-                        event(msg);
-                    else if (tag.endsWith("/Unity") && (tag.startsWith("E/") || msg.contains("Error") || msg.contains("90007"))) {
-                        Matcher error = UNITY_ERROR.matcher(msg);
-                        if (error.find()) event("unity error=" + error.group());
-                    }
+                    if (line.startsWith("logcat:") || line.startsWith("Usage: logcat")
+                            || line.startsWith("Unrecognized Option") || line.startsWith("usage: logcat"))
+                        reason = JournalFilter.failure(line);
+                    String entry = filter.parse(line);
+                    if (entry != null) event(entry);
                 }
             }
-            event("collector stopped");
-        } catch (IOException | SecurityException e) { event("collector unavailable=" + e.getClass().getSimpleName()); }
-        finally { if (child != null) child.destroy(); }
+            event("collector exit mode=" + mode + " code=" + child.waitFor() + " reason=" + reason);
+        } finally { if (child != null) child.destroy(); }
     }
 }
