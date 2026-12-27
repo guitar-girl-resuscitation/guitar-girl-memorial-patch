@@ -1,6 +1,7 @@
 package org.guitargirlresuscitation.memorial;
 
 import android.app.Activity;
+import android.os.Build;
 import android.view.MotionEvent;
 import android.view.SurfaceView;
 import android.view.View;
@@ -28,7 +29,7 @@ final class InputDiagnostics implements InvocationHandler, View.OnLayoutChangeLi
         this.logging = logging;
         recovery = compatibility ? new TouchRecovery(original) : null;
         root = a.getWindow().getDecorView();
-        capture = compatibility ? new PointerCaptureGuard(root, logging) : null;
+        capture = compatibility && Build.VERSION.SDK_INT >= 26 ? new PointerCaptureGuard(root, logging) : null;
     }
 
     static void attach(Activity a, boolean logging, boolean compatibility) {
@@ -91,7 +92,7 @@ final class InputDiagnostics implements InvocationHandler, View.OnLayoutChangeLi
         Object result;
         if (recovery != null && name.equals("dispatchTouchEvent")) {
             MotionEvent touch = (MotionEvent) args[0];
-            if (touch.getActionMasked() == MotionEvent.ACTION_DOWN) capture.check();
+            if (capture != null && touch.getActionMasked() == MotionEvent.ACTION_DOWN) capture.check();
             result = recovery.dispatch(touch);
         } else {
             try {
@@ -161,7 +162,8 @@ final class InputDiagnostics implements InvocationHandler, View.OnLayoutChangeLi
         scheduled = false;
         SurfaceView s = surface(root);
         RuntimeJournal.event("input focus=" + root.hasWindowFocus() + " split=" + activity.isInMultiWindowMode()
-                + " capture=" + root.hasPointerCapture() + " window=" + root.getWidth() + "x" + root.getHeight()
+                + " capture=" + (Build.VERSION.SDK_INT >= 26 && root.hasPointerCapture())
+                + " window=" + root.getWidth() + "x" + root.getHeight()
                 + " surface=" + (s == null ? "none" : s.getWidth() + "x" + s.getHeight()
                     + " valid=" + s.getHolder().getSurface().isValid())
                 + " down/up/cancel=" + downs + "/" + ups + "/" + cancels

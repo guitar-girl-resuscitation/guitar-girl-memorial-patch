@@ -32,6 +32,9 @@ class Run {
             return;
         }
         journal.start("boot-" + args[1], Long.parseLong(args[1]));
+        if (args[1].equals("7")) {
+            for (int i = 0; i < 700; i++) journal.event(String.format("%0200d", i));
+        }
         journal.event("music.unlock id=" + args[1]);
         System.out.println("written");
         System.out.flush();

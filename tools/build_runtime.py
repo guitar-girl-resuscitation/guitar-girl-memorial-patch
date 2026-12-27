@@ -16,6 +16,19 @@ SERVER_REPO = "guitar-girl-resuscitation/guitar-girl-memorial-server"
 def run(*args):
     subprocess.run(list(map(str, args)), cwd=ROOT, check=True)
 
+def check_android_library(reader, path):
+    """Check the actual linked result, including the downloaded Server."""
+    report = subprocess.check_output([reader, "-lW", "-n", path], text=True)
+    loads = [line.split() for line in report.splitlines() if line.strip().startswith("LOAD ")]
+    if not loads or any(int(row[-1], 0) < 16384 or
+                        (int(row[2], 0) - int(row[1], 0)) % 16384 for row in loads):
+        raise ValueError(f"{path.name}: expected 16 KB ELF load alignment")
+    # NDK r27's llvm-readelf prints the Android API as the first little-endian word.
+    note = report.partition("NT_ANDROID_TYPE_IDENT")[2].partition("description data:")[2]
+    word = bytes.fromhex(" ".join(note.split()[:4]))
+    if len(word) != 4 or not 1 <= int.from_bytes(word, "little") <= 24:
+        raise ValueError(f"{path.name}: missing Android API note or requires newer than API 24")
+
 def fetch_server(tag, directory, abi="arm64-v8a"):
     if not tag or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-" for c in tag):
         raise SystemExit("invalid Server release tag")
@@ -98,7 +111,8 @@ def main():
               f"-DCMAKE_MAKE_PROGRAM={ninja}",
               "-DCMAKE_SYSTEM_NAME=Android",
               "-DCMAKE_SYSTEM_PROCESSOR=" + ("aarch64" if args.abi == "arm64-v8a" else "arm"),
-              f"-DANDROID_ABI={args.abi}", "-DANDROID_PLATFORM=android-23",
+              f"-DANDROID_ABI={args.abi}", "-DANDROID_PLATFORM=android-24",
+              "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384,-z,common-page-size=16384",
               "-DCMAKE_BUILD_TYPE=Release"]
     dobby_build = work / "dobby-build"
     run(cmake, "-S", source, "-B", dobby_build, *common,
@@ -120,6 +134,10 @@ def main():
     shutil.copyfile(dobby, work / "libdobby.so")
     shutil.copyfile(native / "libggfm_bootstrap.so", work / "libggfm_bootstrap.so")
     shutil.copyfile(work / "dex/classes.dex", work / "classes.dex")
+    host = "windows-x86_64" if os.name == "nt" else "linux-x86_64"
+    reader = ndk / "toolchains/llvm/prebuilt" / host / "bin" / ("llvm-readelf" + suffix)
+    for name in ("libggfm_bootstrap.so", "libdobby.so", "libggfm_server.so"):
+        check_android_library(reader, work / name)
     license_file = next((source / n for n in ("LICENSE", "LICENSE.txt") if (source / n).is_file()), None)
     if license_file is None:
         raise SystemExit("Dobby license missing")

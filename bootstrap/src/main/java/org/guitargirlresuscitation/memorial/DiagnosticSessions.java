@@ -5,8 +5,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.Comparator;
 
@@ -36,9 +34,13 @@ final class DiagnosticSessions {
         appendFile(new File(dir, "startup"), "session.started unix_ms=" + now + "\n" + initial);
         for (int i = HISTORY; i < previous.length; i++) {
             for (String name : new String[]{"startup", "older", "recent"})
-                Files.deleteIfExists(new File(previous[i], name).toPath());
-            Files.deleteIfExists(previous[i].toPath());
+                deleteIfPresent(new File(previous[i], name));
+            deleteIfPresent(previous[i]);
         }
+    }
+
+    private static void deleteIfPresent(File file) throws IOException {
+        if (!file.delete() && file.exists()) throw new IOException("cannot prune diagnostic session");
     }
 
     private static void appendFile(File file, String value) throws IOException {
@@ -60,8 +62,14 @@ final class DiagnosticSessions {
     synchronized void event(String message) throws IOException {
         if (active == null) return;
         File recent = new File(active, "recent");
-        if (recent.length() >= PART_BYTES) Files.move(recent.toPath(), new File(active,"older").toPath(),
-                StandardCopyOption.REPLACE_EXISTING);
+        if (recent.length() >= PART_BYTES) {
+            File older = new File(active, "older");
+            if (!recent.renameTo(older)) {
+                // Some filesystems cannot rename over an existing file.
+                deleteIfPresent(older);
+                if (!recent.renameTo(older)) throw new IOException("cannot rotate diagnostic session");
+            }
+        }
         appendFile(recent, System.currentTimeMillis() + " " +
                 message.substring(0, Math.min(220, message.length())) + "\n");
     }

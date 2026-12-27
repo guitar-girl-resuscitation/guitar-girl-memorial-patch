@@ -49,7 +49,7 @@ final class UpdateController {
                 PackageInfo info = activity.getPackageManager().getPackageInfo(activity.getPackageName(),
                         modern ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES);
                 replaced = info.lastUpdateTime > info.firstInstallTime;
-                installedCode = modern ? info.getLongVersionCode() : info.versionCode;
+                installedCode = PackageVersion.code(info);
                 installedName = info.versionName;
                 android.content.pm.Signature[] signatures = modern ? info.signingInfo.getApkContentsSigners() : info.signatures;
                 if (signatures == null || signatures.length != 1) return;

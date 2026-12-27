@@ -40,9 +40,13 @@ def main():
                     "--release", "8", "-encoding", "UTF-8", "-classpath", str(android),
                     "-d", str(classes), *map(str, sources)], check=True)
     subprocess.run([str(args.java_home / ("bin/java" + executable_suffix)), "-Xmx384m", "-cp", str(d8),
-                    "com.android.tools.r8.D8", "--release", "--min-api", "28",
+                    "com.android.tools.r8.D8", "--release", "--min-api", "24",
                     "--lib", str(android), "--output", str(args.output),
                     *map(str, sorted(classes.rglob("*.class")))], check=True)
-    print(args.output / "classes.dex")
+    dex = args.output / "classes.dex"
+    with dex.open("rb") as stream:
+        if stream.read(8) not in (b"dex\n035\0", b"dex\n037\0"):
+            raise SystemExit("Bootstrap DEX is not compatible with Android 7.0")
+    print(dex)
 
 if __name__ == "__main__": main()

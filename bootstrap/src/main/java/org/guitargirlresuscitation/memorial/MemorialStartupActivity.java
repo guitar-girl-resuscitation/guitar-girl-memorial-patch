@@ -128,8 +128,9 @@ public class MemorialStartupActivity extends Activity {
                 + " abis=" + java.util.Arrays.toString(Build.SUPPORTED_ABIS));
         try {
             android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
-            buildNumber.setText("#" + info.getLongVersionCode());
-            append("package: " + getPackageName() + " version=" + info.versionName + " code=" + info.getLongVersionCode());
+            long code = PackageVersion.code(info);
+            buildNumber.setText("#" + code);
+            append("package: " + getPackageName() + " version=" + info.versionName + " code=" + code);
         } catch (Exception failure) { appendTerminal("[WARN] package.info: " + startupFailureDetails(failure)); }
         if (Build.VERSION.SDK_INT >= 30) {
             try {
