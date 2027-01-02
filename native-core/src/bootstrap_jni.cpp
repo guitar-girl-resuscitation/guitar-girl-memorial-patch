@@ -2,6 +2,7 @@
 #include "ggfm/gameplay_compat.hpp"
 #include "ggfm/local_transport.hpp"
 #include "ggfm/memorial_ui.hpp"
+#include "ggfm/playlist.hpp"
 #include "ggfm/runtime.hpp"
 #include "ggfm/startup_trace.hpp"
 
@@ -14,6 +15,7 @@
 #include <cstring>
 #include <vector>
 #include <string>
+#include <utility>
 
 extern "C" JNIEXPORT jint JNICALL
 Java_org_guitargirlresuscitation_memorial_AudioDiagnostics_requestSample(JNIEnv*, jclass, jint sequence) {
@@ -65,6 +67,20 @@ Java_org_guitargirlresuscitation_memorial_MemorialNative_queueLegacySelection(
     JNIEnv*, jclass, jlong generation, jint index) {
   if (generation <= 0 || generation > UINT32_MAX) return JNI_FALSE;
   return ggfm::QueueLegacySelection(static_cast<std::uint32_t>(generation), index);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_guitargirlresuscitation_memorial_MemorialNative_queuePlaylist(
+    JNIEnv* env, jclass, jint channel, jintArray songs, jboolean shuffle) {
+  if (songs == nullptr) return;
+  ggfm::SongList ids(static_cast<std::size_t>(env->GetArrayLength(songs)));
+  env->GetIntArrayRegion(songs, 0, static_cast<jsize>(ids.size()), ids.data());
+  ggfm::QueuePlaylist(channel, std::move(ids), shuffle == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_guitargirlresuscitation_memorial_MemorialNative_previewSong(JNIEnv*, jclass, jint channel, jint song) {
+  ggfm::QueueSongPreview(channel, song);
 }
 
 extern "C" JNIEXPORT jint JNICALL

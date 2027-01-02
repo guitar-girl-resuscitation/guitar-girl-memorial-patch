@@ -17,6 +17,8 @@ jmethodID page_method = nullptr;
 jmethodID action_method = nullptr;
 jmethodID dismiss_method = nullptr;
 jmethodID identity_method = nullptr;
+jmethodID text_method = nullptr;
+jmethodID playlist_method = nullptr;
 std::mutex bridge_mutex;
 
 std::string Utf8(JNIEnv* env, jstring value) {
@@ -51,7 +53,12 @@ bool InitializeAdminBridge(JavaVM* vm, JNIEnv* env) {
   action_method = env->GetStaticMethodID(client_class, "execute", "(JIJ)Z");
   dismiss_method = env->GetStaticMethodID(client_class, "dismissPage", "()V");
   identity_method = env->GetStaticMethodID(client_class, "localMemberId", "(J)Ljava/lang/String;");
-  if (!exit_method || !request_method || !page_method || !action_method || !dismiss_method || !identity_method) {
+  text_method = env->GetStaticMethodID(client_class, "panelText",
+                                       "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+  playlist_method = env->GetStaticMethodID(client_class, "showPlaylist",
+                                           "(Ljava/lang/String;I[I[Ljava/lang/String;[IZZ)V");
+  if (!exit_method || !request_method || !page_method || !action_method || !dismiss_method || !identity_method ||
+      !text_method || !playlist_method) {
     env->ExceptionClear();
     env->DeleteGlobalRef(client_class);
     client_class = nullptr;
@@ -126,6 +133,50 @@ void DismissMemorialPage() {
   WithPanelEnvironment([](JNIEnv* env) {
     env->CallStaticVoidMethod(client_class, dismiss_method);
   });
+}
+
+std::string PanelText(const std::string& locale, const std::string& key) {
+  std::string result;
+  WithPanelEnvironment([&](JNIEnv* env) {
+    auto* value = static_cast<jstring>(env->CallStaticObjectMethod(
+        client_class, text_method, env->NewStringUTF(locale.c_str()), env->NewStringUTF(key.c_str())));
+    if (env->ExceptionCheck() || value == nullptr) return;
+    // Not GetStringUTFChars: its modified UTF-8 is not what the game's string constructor expects.
+    auto* bytes = static_cast<jbyteArray>(env->CallObjectMethod(
+        value, env->GetMethodID(env->GetObjectClass(value), "getBytes", "(Ljava/lang/String;)[B"),
+        env->NewStringUTF("UTF-8")));
+    if (env->ExceptionCheck() || bytes == nullptr) return;
+    result.resize(static_cast<std::size_t>(env->GetArrayLength(bytes)));
+    env->GetByteArrayRegion(bytes, 0, static_cast<jsize>(result.size()), reinterpret_cast<jbyte*>(result.data()));
+  });
+  return result;
+}
+
+bool ShowPlaylist(const std::string& locale, const std::int32_t channel, const std::vector<std::int32_t>& ids,
+                  const std::vector<std::u16string>& titles, const std::vector<std::int32_t>& playlist,
+                  const bool shuffle, const bool guided) {
+  if (ids.size() != titles.size()) return false;
+  bool shown = false;
+  WithPanelEnvironment([&](JNIEnv* env) {
+    const auto numbers = [env](const std::vector<std::int32_t>& values) {
+      auto* array = env->NewIntArray(static_cast<jsize>(values.size()));
+      if (array != nullptr) env->SetIntArrayRegion(array, 0, static_cast<jsize>(values.size()), values.data());
+      return array;
+    };
+    auto* names = env->NewObjectArray(static_cast<jsize>(titles.size()), env->FindClass("java/lang/String"), nullptr);
+    if (names == nullptr) return;
+    for (jsize i = 0; i < static_cast<jsize>(titles.size()); ++i) {
+      const auto& title = titles[static_cast<std::size_t>(i)];
+      auto* value = env->NewString(reinterpret_cast<const jchar*>(title.data()), static_cast<jsize>(title.size()));
+      env->SetObjectArrayElement(names, i, value);
+      env->DeleteLocalRef(value);
+    }
+    env->CallStaticVoidMethod(client_class, playlist_method, env->NewStringUTF(locale.c_str()),
+                              static_cast<jint>(channel), numbers(ids), names, numbers(playlist),
+                              static_cast<jboolean>(shuffle), static_cast<jboolean>(guided));
+    shown = !env->ExceptionCheck();
+  });
+  return shown;
 }
 
 std::string LocalMemberId(std::int64_t expected_usn) {
