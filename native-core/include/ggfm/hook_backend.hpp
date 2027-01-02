@@ -6,18 +6,26 @@
 #include <span>
 #include <string_view>
 
+#include "ggfm/sha256.hpp"
+
 namespace ggfm {
 
+// A target is recognised by its first 16 bytes or, when by_digest is set, by their SHA-256, so that
+// the manifest does not have to quote them.
 struct HookTarget {
   std::string_view name;
   std::uintptr_t rva;
   std::array<std::uint8_t, 16> expected_prologue;
+  Sha256Digest expected_digest{};
+  bool by_digest = false;
 };
 
 struct FingerprintTarget {
   std::string_view name;
   std::uintptr_t rva;
   std::array<std::uint8_t, 16> expected_prologue;
+  Sha256Digest expected_digest{};
+  bool by_digest = false;
 };
 
 struct GeneratedFieldOffset {

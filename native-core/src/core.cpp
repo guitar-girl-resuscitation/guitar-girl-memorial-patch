@@ -13,8 +13,10 @@ bool ValidateFingerprints(const std::uintptr_t il2cpp_base,
   for (const auto& target : targets) {
     const auto* address = reinterpret_cast<const void*>(il2cpp_base + target.rva);
     StartupTrace("verify", target.name);
-    if (std::memcmp(address, target.expected_prologue.data(),
-                    target.expected_prologue.size()) != 0) {
+    std::array<std::uint8_t, 16> actual{};
+    std::memcpy(actual.data(), address, actual.size());
+    if (target.by_digest ? Sha256(actual) != target.expected_digest
+                         : actual != target.expected_prologue) {
       return false;
     }
   }
@@ -36,7 +38,8 @@ bool InstallHooks(HookBackend& backend, const std::uintptr_t il2cpp_base,
       }
     }
     const FingerprintTarget fingerprint{target.name, target.rva,
-                                        target.expected_prologue};
+                                        target.expected_prologue,
+                                        target.expected_digest, target.by_digest};
     if (!ValidateFingerprints(il2cpp_base,
                               std::span<const FingerprintTarget>(&fingerprint, 1))) {
       __android_log_print(ANDROID_LOG_ERROR, "GGFM",
