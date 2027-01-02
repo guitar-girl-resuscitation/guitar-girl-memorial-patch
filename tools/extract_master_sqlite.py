@@ -12,6 +12,7 @@ import os
 import re
 import sqlite3
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -98,7 +99,8 @@ def _read_source_tables(candidates: list[tuple[str, bytes]]) -> list[SourceTable
     return result
 
 
-def aggregate(candidates: list[tuple[str, bytes]], output: Path) -> None:
+def aggregate(candidates: list[tuple[str, bytes]], output: Path,
+              *, prepare: Callable[[sqlite3.Connection], None] | None = None) -> None:
     if not candidates:
         raise RuntimeError("the bundle contains no SQLite TextAssets")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -167,6 +169,8 @@ def aggregate(candidates: list[tuple[str, bytes]], output: Path) -> None:
                 "INSERT INTO ggfm_master_schema VALUES(2,?,?)",
                 (len(candidates), len(source_tables)),
             )
+            if prepare is not None:
+                prepare(destination)
             destination.commit()
             integrity = destination.execute("PRAGMA integrity_check").fetchone()
             if integrity != ("ok",):
@@ -197,7 +201,11 @@ def extract(bundle: Path, output: Path) -> None:
         script = raw.encode("utf-8", "surrogateescape") if isinstance(raw, str) else bytes(raw)
         if script.startswith(SQLITE_MAGIC):
             candidates.append((str(data.m_Name), script))
-    aggregate(candidates, output)
+    if __package__:
+        from .transform_master_bundle import repair_localized_catalog
+    else:
+        from transform_master_bundle import repair_localized_catalog
+    aggregate(candidates, output, prepare=repair_localized_catalog)
 
 
 def main() -> None:

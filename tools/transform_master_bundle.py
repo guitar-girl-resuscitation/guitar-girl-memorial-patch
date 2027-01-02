@@ -455,6 +455,68 @@ def append_memorial_reward_rows(
     report["RewardGroup.memorialRowsAppended"] = inserted
 
 
+# Only change verified 8.0.0 fields. Keep the source text out of the repository.
+# These tokens are consumed by Unity, not translated prose.
+_TRANSLATION_FIXES = {
+    "Tutorial": (27, {
+        "s_Description_TH": "fe01d179f0373f0acc848fd48f23589d76e848b14f73c0485ab8defa4d2b9166",
+    }),
+    "LocalPush": (3010, {
+        "s_JsonMessage_ZH_CHT": "8b587374ee0b6e475342bb655f2a18b896bfbbf55f40e7063e6bdb8d370c8f83",
+    }),
+    "SystemNotification": (210, {
+        "s_Description_ZH_CHS": "fa06d022590e2d4a7489fe292577d239b769ccb0b84210f6f3bbc3355707c92d",
+        "s_Description_ZH_CHT": "b5fab201ff01337bb10ec607063f3d78455efb81989f3c5bc4b02a2adc065558",
+    }),
+}
+
+
+def repair_translation_tokens(connection: sqlite3.Connection, table: str,
+                              table_columns: set[str], report: dict[str, int]) -> None:
+    row_id, targets = _TRANSLATION_FIXES[table]
+    if "i_Id" not in table_columns:
+        return
+    for column, digest in targets.items():
+        if column not in table_columns:
+            continue
+        field = quote(column)
+        row = connection.execute(
+            f"SELECT {field} FROM {quote(table)} WHERE i_Id=?", (row_id,)
+        ).fetchone()
+        if not row or not isinstance(row[0], str):
+            continue
+        original = row[0]
+        if hashlib.sha256(original.encode("utf-8")).hexdigest() != digest:
+            continue
+        if table == "Tutorial":
+            # CH2 introduction: only the portrait key was localized. Other
+            # tutorials deliberately use locale-specific image names.
+            fixed = re.sub(r"(?m)^\[#img\][^\r\n]+", "[#img]Joy", original, count=1)
+        elif table == "LocalPush":
+            # The final string in this single-message object has no field name.
+            head, sep, body = original.rpartition('","')
+            if not sep:
+                continue
+            fixed = head + '","content":"' + body
+            if not json.loads(fixed).get("content"):
+                continue
+        else:
+            # The timed double-Likes buff lost its countdown in both Chinese locales.
+            fixed = original + " - [{0}]"
+        connection.execute(
+            f"UPDATE {quote(table)} SET {field}=? WHERE i_Id=? AND {field}=?",
+            (fixed, row_id, original),
+        )
+        report[f"{table}.{row_id}.{column}"] = 1
+
+
+def repair_localized_catalog(connection: sqlite3.Connection) -> None:
+    # The Android reminder fallback reads the separately extracted catalog,
+    # not the Unity bundle. Never apply balance transforms to that catalog.
+    for table in _TRANSLATION_FIXES:
+        repair_translation_tokens(connection, table, columns(connection, table), {})
+
+
 def transform_database(asset_name: str, raw: bytes, policy: dict[str, Any]) -> tuple[bytes, dict[str, int]]:
     connection = sqlite3.connect(":memory:")
     connection.deserialize(raw)
@@ -470,6 +532,8 @@ def transform_database(asset_name: str, raw: bytes, policy: dict[str, Any]) -> t
     try:
         for table in tables:
             table_columns = columns(connection, table)
+            if table in _TRANSLATION_FIXES:
+                repair_translation_tokens(connection, table, table_columns, report)
             if asset_name in COST_CURVE_ASSETS or asset_name.startswith(COST_CURVE_PREFIXES):
                 if "d_Cost" in table_columns:
                     scale_curve_costs(connection, table, multiplier, report)
