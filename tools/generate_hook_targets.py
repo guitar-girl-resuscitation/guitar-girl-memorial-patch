@@ -15,6 +15,18 @@ def _bytes(hex_value: str) -> str:
     return ",".join(f"0x{value:02X}" for value in raw)
 
 
+def _fingerprint(item: dict) -> str:
+    """Sixteen quoted bytes, or the SHA-256 of them when the manifest does not quote them."""
+    if "sha256" not in item:
+        return f'std::array<std::uint8_t, 16>{{{_bytes(item["prologue"])}}}'
+    if "prologue" in item:
+        raise ValueError("a target has either a prologue or a digest")
+    raw = bytes.fromhex(item["sha256"])
+    if len(raw) != 32:
+        raise ValueError("every digest must be a SHA-256")
+    return "{}, Sha256Digest{" + ",".join(f"0x{value:02X}" for value in raw) + "}, true"
+
+
 def _rva(value: str) -> int:
     parsed = int(value, 0)
     if parsed <= 0:
@@ -24,8 +36,13 @@ def _rva(value: str) -> int:
 
 def generate(manifest_path: Path) -> str:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    hooks = manifest["il2cppHooks"]
-    dependencies = manifest.get("il2cppDependencies", [])
+    # Patcher checks every entry of the first two lists against its 16 quoted bytes, and the whole
+    # library against its SHA-256. The digest lists are checked here and by the runtime only.
+    digests = manifest.get("il2cppDigests", {})
+    if any("sha256" not in item for group in digests.values() for item in group):
+        raise ValueError("il2cppDigests entries must use sha256")
+    hooks = manifest["il2cppHooks"] + digests.get("hooks", [])
+    dependencies = manifest.get("il2cppDependencies", []) + digests.get("dependencies", [])
     fields = manifest.get("il2cppFields", {})
     names = [entry["name"] for entry in hooks + dependencies]
     if len(names) != len(set(names)):
@@ -41,7 +58,7 @@ def generate(manifest_path: Path) -> str:
     for item in hooks:
         lines.append(
             f'    HookTarget{{"{item["name"]}", 0x{_rva(item["rva"]):X}, '
-            f'std::array<std::uint8_t, 16>{{{_bytes(item["prologue"])}}}}},'
+            f'{_fingerprint(item)}}},'
         )
     lines.append("}};")
     lines.append(
@@ -51,7 +68,7 @@ def generate(manifest_path: Path) -> str:
     for item in dependencies:
         lines.append(
             f'    FingerprintTarget{{"{item["name"]}", 0x{_rva(item["rva"]):X}, '
-            f'std::array<std::uint8_t, 16>{{{_bytes(item["prologue"])}}}}},'
+            f'{_fingerprint(item)}}},'
         )
     lines.append("}};")
     lines.append(

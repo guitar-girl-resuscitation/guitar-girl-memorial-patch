@@ -70,6 +70,7 @@ final class MemorialLifecycle implements Application.ActivityLifecycleCallbacks 
         if (gameActivity.get() == activity) {
             InputDiagnostics.detach(activity);
             MemorialPanel.dismiss();
+            PlaylistPanel.dismissOpen();
             gameActivity.clear();
         }
     }

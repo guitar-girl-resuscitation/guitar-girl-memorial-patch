@@ -10,6 +10,7 @@
 #include <charconv>
 #include <cstdlib>
 #include "ggfm/memorial_ui.hpp"
+#include "ggfm/playlist.hpp"
 #include "ggfm/gameplay_compat.hpp"
 #include "ggfm/admin_bridge.hpp"
 #include "ggfm/client_save.hpp"
@@ -1018,6 +1019,7 @@ HookBinding Resolve(const std::string_view name) {
             reinterpret_cast<void**>(&original_go_to_event_intro)};
   if (name.starts_with("ui.setting.") || name.starts_with("ui.mailbox."))
     return ResolveMemorialUiHook(name);
+  if (name.starts_with("ui.playlist.")) return ResolvePlaylistHook(name);
   if (name == "prefs.setInt") return {reinterpret_cast<void*>(SetIntHook), reinterpret_cast<void**>(&original_set_int)};
   if (name == "prefs.getInt") return {reinterpret_cast<void*>(GetIntHook), reinterpret_cast<void**>(&original_get_int)};
   if (name == "prefs.setFloat") return {reinterpret_cast<void*>(SetFloatHook), reinterpret_cast<void**>(&original_set_float)};
@@ -1132,6 +1134,7 @@ bool InstallRuntimeHooks(HookBackend& backend, const std::uintptr_t il2cpp_base,
   request_update_time_address = il2cpp_base + request_update_time->rva;
   popup_base_confirm_address = il2cpp_base + popup_base_confirm->rva;
   if (!InitializeGameplayCompatibility(il2cpp_base)) return false;
+  if (!InitializePlaylist(il2cpp_handle, il2cpp_base)) return false;
   return InstallHooks(backend, il2cpp_base, kGeneratedHookTargets, Resolve);
 }
 

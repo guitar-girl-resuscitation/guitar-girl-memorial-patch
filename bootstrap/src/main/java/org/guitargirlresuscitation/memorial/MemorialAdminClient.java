@@ -16,6 +16,14 @@ final class MemorialAdminClient {
         MemorialPanel.exitToLauncher(balances,queued);
     }
     static void dismissPage() { MemorialPanel.settingsClosed(); }
+    /** One of our own texts in a game language; English when the language is unknown. */
+    static String panelText(String locale, String key) throws org.json.JSONException {
+        return new JSONObject(PanelStrings.get(locale)).getString(key);
+    }
+    static void showPlaylist(String locale, int channel, int[] ids, String[] titles, int[] playlist,
+                             boolean shuffle, boolean guided) throws org.json.JSONException {
+        PlaylistPanel.show(new JSONObject(PanelStrings.get(locale)), channel, ids, titles, playlist, shuffle, guided);
+    }
     /** Identity comes from the active SQLite slot, never from an old PlayerPrefs key. */
     static String localMemberId(long expectedUsn) {
         if (expectedUsn <= 0) return "";

@@ -38,6 +38,8 @@ Choose **Save & restart** to return directly to the game after changing slots or
 
 The launch screen provides diagnostics and save import/export controls. Import overwrites the current database: export anything you want to keep first. No compatibility with experimental/official cloud save formats is promised.
 
+Hold the shuffle icon on the music bar to make a playlist from two or more unlocked songs, with a seven-second preview of each. Each channel has its own. ARM64 only for now; see [Song playlist](docs/SONG_PLAYLIST.md).
+
 Memorial UI/announcements provide the client's 12 languages with English fallback. Real diagnostic logs intentionally remain English.
 
 ## Supported input and resource policy
@@ -98,6 +100,7 @@ Successful main builds replace the single Nightly release; tags produce versione
 - [Client save-slot namespace](docs/CLIENT_SLOT_NAMESPACE.md)
 - [Offline purchase order handling](docs/OFFLINE_PENDING_ORDERS.md)
 - [Offline price queries](docs/OFFLINE_PRICE_QUERY.md)
+- [Song playlist](docs/SONG_PLAYLIST.md)
 
 ## Scope, contributions and licensing
 

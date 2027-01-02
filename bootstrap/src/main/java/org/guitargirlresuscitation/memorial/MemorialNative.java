@@ -43,6 +43,9 @@ final class MemorialNative {
     static native int prepareShutdown();
     static native int stop();
     static native boolean queueLegacySelection(long generation, int index);
+    /** A few seconds of a song; 0 stops it. */
+    static native void previewSong(int channel, int song);
+    static native void queuePlaylist(int channel, int[] songs, boolean shuffle);
 
     private MemorialNative() {}
 }
