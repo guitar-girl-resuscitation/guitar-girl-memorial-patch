@@ -71,6 +71,7 @@ constexpr double kHoldSeconds = 0.5;
 constexpr double kTagEvery = 0.5;
 // The tag sits at the right end of the title's box, in the title's own units.
 constexpr float kTagX = 575.0f;
+constexpr float kTagY = 6.0f;  // clear of the progress line below
 constexpr std::int32_t kTagFontSize = 30;
 constexpr std::int32_t kPivotRight = 5;
 // The note on the lit icon, from the icon's middle.
@@ -529,7 +530,7 @@ void Write(Label& ours, const std::int32_t channel, void* parent, const Vector3 
 }
 
 void WriteTag(const std::int32_t channel, const std::string& text, const float alpha) {
-  Write(tag, channel, Title(channel), {kTagX, 0.0f, 0.0f}, kPivotRight, kTagFontSize, kPlain, kDeepPink, text, alpha);
+  Write(tag, channel, Title(channel), {kTagX, kTagY, 0.0f}, kPivotRight, kTagFontSize, kPlain, kDeepPink, text, alpha);
 }
 
 void WriteNotes(const std::int32_t channel, const bool playing) {
